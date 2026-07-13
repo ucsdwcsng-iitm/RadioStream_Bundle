@@ -1,29 +1,49 @@
 # RadioStream — RFSoC 4x2 ↔ x86 Sample Streaming
 
-Stream RF samples between an **RFSoC 4x2** board and an **x86 server** over a
-100 Gbps QSFP link: play a waveform out of the DACs, capture the ADCs back on the
-host, and read the result — at 100 / 200 / 400 MHz bandwidth, single- or
-multi-layer (MIMO). No Vivado or HDL needed — the FPGA ships as prebuilt bitstreams
-and the host tools as compiled binaries.
+RadioStream is a wideband, multi-antenna SDR platform built on the RFSoC: it streams
+IQ samples between the radio and an x86 host over a 100 Gbps link, with the **FPGA**
+— not the host — keeping radio timing. This bundle is the **RFSoC 4x2** build of that
+platform, packaged so you can reproduce it without any HDL work. You play a waveform
+out of the DACs, capture the ADCs back on the host, and read the result — at 100 /
+200 / 400 MHz bandwidth, single- or multi-layer (MIMO, up to 8 streams). The FPGA
+ships as prebuilt bitstreams and the host tools as compiled binaries; no Vivado, no
+kernel drivers to write.
 
 ---
 
 ## The big picture — what you're setting up and why
 
-This platform moves RF sample data between two machines that don't natively speak
-to each other, as fast as the radio produces it. On one side is the **RFSoC 4x2**,
-whose DACs transmit RF and whose ADCs receive it. On the other is an **x86 server**,
-where you generate the waveform to transmit and where you want the captured samples
-to land for processing. Ordinary networking can't keep up with raw ADC/DAC rates, so
-the two are joined by a **100 Gbps QSFP Ethernet link** driven by **DPDK** (a
-kernel-bypass framework) on the host and a **100G Ethernet MAC (CMAC)** on the FPGA.
+This platform moves IQ data between two machines that operate on very different
+clocks, as fast as the radio produces it. On one side is the **RFSoC 4x2**, whose
+DACs transmit RF and whose ADCs receive it, all driven by a deterministic sampling
+clock. On the other is an **x86 server**, where you generate the waveform to transmit
+and where you want the captured samples to land — but a general-purpose OS can't hit
+hard real-time deadlines. The two are joined by a **100 Gbps QSFP Ethernet link**,
+driven by **DPDK** (a kernel-bypass framework) on the host and a **100G Ethernet MAC
+(CMAC)** on the FPGA, because ordinary networking can't sustain raw ADC/DAC rates.
 
-End to end, one run looks like this: you point the host at a **downlink (DL)**
-waveform file; the DPDK **sender** packetizes it and pushes it over the NIC to the
-FPGA, which plays it out the **DACs**. The **ADCs** simultaneously capture incoming
-RF, the FPGA packetizes those **uplink (UL)** samples and sends them back over the
-same link, and a **consumer** program on the host writes them to a file that you
-then load in MATLAB/Octave.
+The trick that makes this reliable is that the **FPGA owns the timeline, not the
+host.** The FPGA divides time into fixed-length **slots** (0.5 ms) and tells the host
+when each one occurs. Every slot is either **downlink (DL)** — the host sends samples
+that the FPGA plays out the DACs — or **uplink (UL)** — the FPGA captures the ADCs and
+sends those samples back — and all data on the link is tagged by slot so the two ends
+stay aligned even though the host runs asynchronously. This is why the datapath is
+counted in **slots** (`num_slots` to send, `slots_to_save` to keep) rather than raw
+time.
+
+On the host, that timeline is served by **three cooperating programs** — which is
+exactly what this bundle ships:
+
+- **`dpdk_slot_transmission`** — the *host controller*. It runs the fast DPDK link to
+  the FPGA: follows the slot timing, packetizes DL samples, and receives UL samples.
+- **`producer_dpdk`** — feeds your **DL waveform file** into the controller over a
+  local UNIX socket (the "external application" on the transmit side).
+- **`consumer_dpdk`** — drains the **UL samples** back out of the controller over a
+  second local socket and writes them to a file you can read in MATLAB/Octave.
+
+So one run looks like this: `producer` reads your DL file → `dpdk_slot_transmission`
+sends it slot-by-slot to the FPGA → DACs transmit → ADCs capture → the FPGA streams
+UL samples back → `consumer` writes them to disk → you load them in MATLAB.
 
 That flow is why each setup step exists: you **wire and clock the hardware** so the
 link and the radio work; you **prepare the server** so DPDK can take over the NIC and
@@ -49,17 +69,23 @@ model, PCIe address, board IP, etc.) are marked `<!-- TODO -->`.
 |------|-----------|
 | `fpga/bitstreams/{100,200,400}MHz/` | Prebuilt bitstreams (`.bit.gz`) + `.hwh` — one per bandwidth |
 | `fpga/board_setup.ipynb` | Board-side Jupyter notebook: load bitstream, start CMAC, configure RFDC |
-| `host/dpdk/` | Compiled `dpdk_slot_transmission`, `producer_dpdk`, `consumer_dpdk` + `run_stream.sh` + `stream.cfg` |
+| `host/dpdk/dpdk_slot_transmission` | The host controller — the DPDK link to the FPGA |
+| `host/dpdk/producer_dpdk` | Feeds your DL waveform to the controller (transmit side) |
+| `host/dpdk/consumer_dpdk` | Drains UL samples from the controller to a file (capture side) |
+| `host/dpdk/run_stream.sh` + `stream.cfg` | One-terminal launcher + the shared runtime config |
 | `analysis/read_captured_samples.m` | Basic MATLAB/Octave reader: capture file → per-layer IQ |
 | `examples/data/` | One sample DL waveform to try end-to-end |
 
 ```
-  ┌─────────────────┐         100G QSFP (DPDK)          ┌──────────────────┐
-  │   x86 SERVER    │  ── DL samples ────────────────▶  │   RFSoC 4x2      │
-  │  generate WF    │                                    │  DAC ─▶ RF out   │
-  │  send / capture │                                    │  ADC ◀─ RF in    │
-  │  read (MATLAB)  │  ◀────────────── UL samples ────── │  (100/200/400MHz)│
-  └─────────────────┘                                    └──────────────────┘
+      x86 SERVER                                            RFSoC 4x2
+  ┌────────────────────────────┐                      ┌──────────────────┐
+  │ producer ─┐                │   100G QSFP (DPDK)    │                  │
+  │           ├─ dpdk_slot_ ───┼── DL samples ──────▶  │  DAC ─▶ RF out   │
+  │ consumer ─┘  transmission  │                       │  ADC ◀─ RF in    │
+  │  (local sockets) (controller) ◀── UL samples ──────┤  (100/200/400MHz)│
+  │        │                   │   slot-tick timing    │                  │
+  │   read (MATLAB)            │                       │  FPGA = timebase │
+  └────────────────────────────┘                      └──────────────────┘
 ```
 
 ---
