@@ -45,21 +45,22 @@ So one run looks like this: `producer` reads your DL file → `dpdk_slot_transmi
 sends it slot-by-slot to the FPGA → DACs transmit → ADCs capture → the FPGA streams
 UL samples back → `consumer` writes them to disk → you load them in MATLAB.
 
-That flow is why each setup step exists: you **wire and clock the hardware** so the
-link and the radio work; you **prepare the server** so DPDK can take over the NIC and
-match the FPGA's link settings (hugepages, driver binding, RS-FEC, jumbo frames — get
-these wrong and the link never comes up); you **program the FPGA** with a bitstream
-that both fixes the sampling bandwidth and brings up the CMAC; and you **run the
-datapath** and **read the capture** using settings that agree with the bitstream.
-One rule ties it all together:
+You set this up in five parts, each building on the last:
+
+- **Part A — Connect the hardware.** Link the RFSoC QSFP to the host NIC and wire the RF ports.
+- **Part B — Set up the server.** Give DPDK the NIC, hugepages, and quiet CPU cores, and match the FPGA's link settings (RS-FEC + jumbo frames).
+- **Part C — Program the FPGA.** Load a bitstream (which fixes the bandwidth) and bring up the 100G link.
+- **Part D — Send & capture.** Run the datapath for a chosen number of slots.
+- **Part E — Read the capture.** De-multiplex the saved samples into per-layer IQ.
+
+Work through them in order. A few details depend on your specific hardware (NIC model,
+PCIe address, board IP) — those are called out where you need them. Above all, one rule
+ties the parts together:
 
 > **The golden rule.** Three settings — **bandwidth** (122.88/245.76/491.52 MHz),
-> **number of layers**, and **Nyquist zone** (1/2) — must be *consistent* across the
+> **number of layers**, and **Nyquist zone** (1 or 2) — must be *identical* across the
 > **FPGA bitstream**, the host **`stream.cfg`**, and the **reader**. If they disagree,
-> the link may still run but the samples are meaningless.
-
-Follow the parts below in order. Steps that only you can fill in (your exact NIC
-model, PCIe address, board IP, etc.) are marked `<!-- TODO -->`.
+> the link may still run but the samples come out meaningless.
 
 ---
 
@@ -75,7 +76,7 @@ model, PCIe address, board IP, etc.) are marked `<!-- TODO -->`.
 | `host/dpdk/run_stream.sh` + `stream.cfg` | One-terminal launcher + the shared runtime config |
 | `analysis/read_captured_samples.m` | Basic MATLAB/Octave **reader**: capture file → per-layer IQ |
 | `analysis/generate_tx_tone.m` | Basic MATLAB/Octave **TX generator**: sine tone → DL hex file |
-| `examples/data/` | One sample DL waveform (one 100 MHz slot) to try end-to-end |
+| `examples/data/` | One sample DL slot in **binary** form (reference only — the producer reads the **text** file `generate_tx_tone.m` makes) |
 
 ```
       x86 SERVER                                            RFSoC 4x2
@@ -83,7 +84,7 @@ model, PCIe address, board IP, etc.) are marked `<!-- TODO -->`.
   │ producer ─┐                │   100G QSFP (DPDK)    │                  │
   │           ├─ dpdk_slot_ ───┼── DL samples ──────▶  │  DAC ─▶ RF out   │
   │ consumer ─┘  transmission  │                       │  ADC ◀─ RF in    │
-  │  (local sockets) (controller) ◀── UL samples ──────┤  (100/200/400MHz)│
+  │  (local sockets) (controller) ◀── UL samples ──────┤  (122–491 MHz BW)│
   │        │                   │   slot-tick timing    │                  │
   │   read (MATLAB)            │                       │  FPGA = timebase │
   └────────────────────────────┘                      └──────────────────┘
@@ -123,20 +124,20 @@ max_slots  =  floor( ram_buffer_bytes / (layers × sample_rate × 0.5 ms × 4) )
 max_time   =  max_slots × 0.5 ms
 ```
 
-With the default **8 GiB** buffer:
+The limit depends only on the **aggregate** bandwidth (`layers × bandwidth`), so the
+table below is keyed on that. With the default **8 GiB** buffer:
 
-| Config (layers × BW) | Aggregate BW | Bytes/slot | Max slots | Max capture |
+| Aggregate BW | Example config | Bytes/slot | Max slots | Max capture |
 |---|---|---|---|---|
-| 1 × 122.88 MHz | 122.88 MHz | 245.76 KB | ~34,950 | ~17.5 s |
-| 1 × 491.52 MHz | 491.52 MHz | 983.04 KB | ~8,738 | ~4.4 s |
-| 2 × 245.76 MHz | 491.52 MHz | 983.04 KB | ~8,738 | ~4.4 s |
-| 4 × 245.76 MHz | 983.04 MHz | 1.92 MB | ~4,369 | ~2.2 s |
-| 4 × 491.52 MHz | 1.97 GHz | 3.75 MB | ~2,184 | ~1.1 s |
+| 122.88 MHz | 1 × 122.88 | 245.76 KB | ~34,950 | ~17.5 s |
+| 245.76 MHz | 1 × 245.76 or 2 × 122.88 | 491.52 KB | ~17,476 | ~8.7 s |
+| 491.52 MHz | 1 × 491.52 or 2 × 245.76 | 983.04 KB | ~8,738 | ~4.4 s |
+| 983.04 MHz | 4 × 245.76 or 2 × 491.52 | 1.92 MB | ~4,369 | ~2.2 s |
+| 1.97 GHz | 4 × 491.52 (the max) | 3.75 MB | ~2,184 | ~1.1 s |
 
-The limit depends only on the **aggregate** bandwidth (`layers × bandwidth`): at the
-platform's ~2 GHz maximum (4 layers × 491.52 MHz) you can hold about **2,000 slots
-(~1 s)** in 8 GiB. To capture longer, raise `ram_buffer_gib` (bounded by your physical
-RAM), or set `slots_to_save` smaller than what you send.
+So at the platform's ~2 GHz maximum you can hold about **1 s** of capture in 8 GiB. To
+record longer, raise `ram_buffer_gib` (up to your physical RAM), or lower
+`slots_to_save`.
 
 ---
 
@@ -176,21 +177,22 @@ clocked, and the RF ports are connected the way your experiment expects.
 
 1. **Bill of materials**
 
-   | Item | Spec |
-   |------|------|
-   | RFSoC board | RFSoC 4x2 (Gen3, XCZU48DR) |
-   | Host server | x86-64, Linux, with a DPDK-capable NIC |
-   | Host NIC | Mellanox (ConnectX) <!-- TODO: confirm model, e.g. CX5/CX6 -->; **RS-FEC capable** |
-   | Cabling | <!-- TODO: SFP+/QSFP DAC cable or fiber, speed --> |
-   | Clocking / reference | <!-- TODO: on-board LMK vs external 10 MHz ref (needed for MIMO phase coherency) --> |
-   | Programming | USB-JTAG or SD card |
+   | Item | Spec | Part we use |
+   |------|------|------|
+   | RFSoC board | RFSoC 4x2 (Gen3, XCZU48DR) | — |
+   | Host server | x86-64, Linux | — |
+   | Host NIC | 100G, **RS-FEC capable** (ConnectX-5 / E810 class) | [FS.com 100G NIC](https://www.fs.com/products/119648.html) |
+   | QSFP28 transceivers | ×2 — one at the NIC, one at the RFSoC QSFP cage | [FS.com 100G QSFP28](https://www.fs.com/uk/products/69009.html) |
+   | Cabling | 100G QSFP28 link between the two transceivers | [FS.com QSFP28 cable](https://www.fs.com/uk/products/71009.html) |
+   | Clocking | RFSoC 4x2 on-board clock; multi-ADC phase coherency uses the RFSoC's MTS | — |
+   | Programming | Micro-SD card (PYNQ image) | — |
 
-2. **Link the QSFP:** connect the RFSoC QSFP port to the host NIC port.
-   <!-- TODO: which RFSoC port → which NIC port; note the NIC PCIe address, used as
-        `-a 0000:65:00.0` in the DPDK commands. -->
+2. **Link the QSFP:** connect the RFSoC's QSFP port to the host NIC port. Note the NIC's
+   **PCIe address** (from `dpdk-devbind.py --status`, e.g. `0000:65:00.0`) — you pass it
+   to DPDK as `-a <addr>` in Parts B and D.
 
-3. **RF connections:** wire the DAC/ADC SMAs (loopback for a bench test, or antennas).
-   <!-- TODO: which DAC tile/channel → which SMA; channel ordering for MIMO. -->
+3. **RF connections:** wire the DAC/ADC SMAs — a loopback (DAC A → ADC A) for a bench
+   test, or antennas. Layers map to ports A, B, C, D in order (see Part C).
 
 4. **Verify the link is seen** (after the server is set up and the FPGA is programmed):
    ```bash
@@ -233,8 +235,46 @@ jumbo frames) to exactly match what the FPGA expects — or the link won't come 
    sudo ethtool --show-fec ethX                   # verify
    ```
 
-5. *(Recommended)* **Isolate CPU cores** for lower jitter — the binaries are pinned
-   with `taskset`. <!-- TODO: which cores you isolate on your host -->
+5. **Isolate the CPU cores the datapath runs on** *(strongly recommended)*. The three
+   programs are pinned to fixed cores, and their timing is only as good as those cores
+   are quiet. If the Linux scheduler puts another task (or a timer/RCU callback) on one
+   of them, that program stalls for a few hundred µs — long enough to miss a 0.5 ms
+   slot and drop packets. Isolating the cores keeps the kernel off them.
+
+   **Who runs where** (defaults; each program pins itself, and `run_stream.sh` sets
+   these — override with the env vars shown):
+
+   | Program | Core(s) | What it does | Override |
+   |---|---|---|---|
+   | `consumer_dpdk` | **2** | UL capture — drains uplink samples from the controller over a local socket and writes them to `ul_output` | `CONSUMER_CORE` |
+   | `producer_dpdk` | **3** | DL feed — reads your `dl_input` waveform and pushes it to the controller over a local socket | `PRODUCER_CORE` |
+   | `dpdk_slot_transmission` | **4–7** | The host controller — the DPDK link to the FPGA: follows the slot ticks, sends DL and receives UL over the NIC | `DPDK_LCORES` |
+
+   So the datapath uses **cores 2–7**. (Leave core 0 for the OS.) Pick cores that are on
+   the **same NUMA node as the NIC** — check with `cat /sys/class/net/ethX/device/numa_node`
+   and `lscpu` — so DMA doesn't cross sockets.
+
+   **How to isolate them** — hand cores 2–7 to the datapath at boot via the kernel
+   command line:
+   ```bash
+   sudo nano /etc/default/grub
+   # add these to GRUB_CMDLINE_LINUX (keep existing content):
+   #   isolcpus=2-7 nohz_full=2-7 rcu_nocbs=2-7
+   sudo update-grub        # Ubuntu/Debian  (RHEL: grub2-mkconfig -o /boot/grub2/grub.cfg)
+   sudo reboot
+   ```
+   - `isolcpus=2-7` — the scheduler won't place normal tasks on these cores.
+   - `nohz_full=2-7` — stops the periodic scheduler tick on them (removes its jitter).
+   - `rcu_nocbs=2-7` — offloads RCU callbacks so they don't fire on these cores.
+
+   **Verify after reboot:**
+   ```bash
+   cat /sys/devices/system/cpu/isolated        # expect: 2-7
+   cat /proc/cmdline                            # shows the flags took effect
+   ```
+   *(Optional, for the last bit of jitter:* stop `irqbalance` and steer device IRQs
+   away from 2–7 so interrupts land on the housekeeping cores.)* If you use different
+   cores, set `CONSUMER_CORE` / `PRODUCER_CORE` / `DPDK_LCORES` to match when you launch.
 
 The three programs in `host/dpdk/` are **precompiled** — nothing to build.
 
@@ -275,9 +315,8 @@ this from the board's own PYNQ/Jupyter environment — not from the streaming se
    [RFSoC 4x2 getting started](https://www.rfsoc-pynq.io/rfsoc_4x2_getting_started.html).
 
 3. **Get the files onto the board.** In Jupyter Lab, **drag-and-drop**
-   `fpga/board_setup.ipynb` and the whole `fpga/bitstreams/` folder (with `img/` not
-   needed) into the file browser — or use its Upload button. Keep `board_setup.ipynb`
-   and `bitstreams/` in the **same directory** on the board.
+   `fpga/board_setup.ipynb` and the `bitstreams/` folder into the file browser (or use
+   its Upload button). Keep them in the **same directory** on the board.
 
 4. **Run `board_setup.ipynb`** — set `BW` (`"100MHz"`/`"200MHz"`/`"400MHz"`) at the top
    and run all cells. It decompresses the bitstream, loads the overlay, enables RS-FEC
@@ -321,20 +360,23 @@ so the settings can't drift apart.
    generate_tx_tone('../host/dpdk/tx_tone_10MHz.txt', 10e6, 1, 100, 1);
    ```
    This writes one slot (`layers × bw_factor × 61440` samples). The producer loops that
-   one slot for the whole run, so one slot is all you need. (A binary one-slot sample
-   is also in `examples/data/` for reference.)
+   one slot for the whole run, so one slot is all you need.
 
 2. **Configure the run** — edit `host/dpdk/stream.cfg`:
    ```ini
    layers        = 1                    # active layers → ADCs/DACs A..D (even counts 2/4; 1 = bring-up)
    bandwidth     = 100                  # 100|200|400  → 122.88|245.76|491.52 MHz — MUST match the bitstream
+   nco_frequency = 0                    # RF carrier in MHz (+/-, decimals ok); 0 = baseband
    num_slots     = 1000                 # 0.5 ms slots to transmit
    slots_to_save = 2                    # UL slots to capture (bounded by RAM — see the capture-limits table)
    dl_input      = tx_tone_10MHz.txt    # file to SEND from (text hex IQ, one 32-bit word/line)
    ul_output     = ul_slot_data.bin     # file to SAVE captured samples to
    ```
    Keep `layers`, `bandwidth`, and `ny_zone` identical to what you passed to
-   `generate_tx_tone` and set on the FPGA (the golden rule).
+   `generate_tx_tone` and set on the FPGA (the golden rule). **`nco_frequency`** sets the
+   digital up/down-conversion carrier: the sender converts it to the RFDC NCO tuning
+   word and ships it in every slot's control packet, so your `10e6` baseband tone comes
+   out at `nco_frequency + 10 MHz`. Leave it `0` for a baseband bench/loopback test.
 
 3. **Run the whole datapath from one terminal:**
    ```bash
@@ -368,13 +410,12 @@ so the settings can't drift apart.
 ### How the DL waveform is laid out (what the generator produces)
 
 The transmit file is the **mirror of the capture** (Part E): a text file with **one
-32-bit hex word per complex sample**, `layers × bw_factor × 61440` words per slot. On
-the wire each word is **I (16-bit) then Q (16-bit)** — i.e. `I I Q Q` — full-scale ±1
-with `LSB = 2^-14`. (Because the host is little-endian, "I-first-on-the-wire" is
-written with I in the *low* half of the hex word, so a line reads `QQQQIIII`; the
-generator handles this for you.) For more than one layer, samples are
-**block-interleaved by layer** — each block carries 2 samples per layer in order
-**A, B, C, D** — exactly the aggregation the reader undoes.
+hex word per complex sample**, `layers × bw_factor × 61440` words per slot. Each word
+carries **I then Q** (16 bits each) — the `I I Q Q` ordering — full-scale ±1 with
+`LSB = 2^-14`. For more than one layer, samples are **block-interleaved by layer**:
+each block holds 2 samples per layer in order **A, B, C, D**, the same aggregation the
+reader undoes. `generate_tx_tone.m` writes all of this for you — you never hand-pack
+words.
 
 **Nyquist zone 2 — reverse I and Q.** In zone 2 the radio transmits the DAC's
 **2nd-Nyquist image**, which is a frequency-**mirrored** (spectrally inverted) copy of
@@ -394,8 +435,8 @@ it into per-layer complex IQ — which is why it needs the same **layers** and
 
 ```matlab
 cd analysis
-% args: file, num_layers (1/2/4/8), ny_zone (1/2) — MUST match stream.cfg + bitstream
-iq = read_captured_samples('../host/dpdk/ul_slot_data.bin', 1, 2);
+% args: file, num_layers, ny_zone — MUST match stream.cfg + the bitstream
+iq = read_captured_samples('../host/dpdk/ul_slot_data.bin', 1, 1);
 
 plot(real(iq(1,:)));                                  % layer 1, real part
 % phase offset between layers 1 and 2 (multi-layer captures):
@@ -451,17 +492,13 @@ which is why `ny_zone` must match the zone you set in `board_setup.ipynb`.
 
 ## Troubleshooting
 
-**Packet drops during streaming** (historically on the UL/ADC→host path):
-- **RS-FEC mismatch** — the FPGA CMAC has RS-FEC on; the initial-packet-drop went
-  away once the **Mellanox NIC was also set to RS-FEC**. If the first PDU of each
-  slot drops, check NIC FEC first.
+**Packet drops during streaming** (usually on the UL / ADC→host path):
+- **RS-FEC mismatch** — the FPGA CMAC runs RS-FEC, so the NIC must too (Part B step 4).
+  If the first packet of each slot drops, check NIC FEC first.
 - **NIC MTU not raised** for jumbo frames — large frames get dropped (set MTU 9000).
-- *(For reference — already fixed in the bitstream:)* all UL frames are unified to
-  `(128+1)×64 B` and the slot-tick padded by `128×64 B`, so every frame looks
-  identical to the NIC.
 
-**TX works but RX doesn't** (differs across hosts): suspect NIC RS-FEC/offload
-settings first, then MTU, then hugepage/core-isolation config.
+**TX works but RX doesn't** (varies by host): suspect NIC RS-FEC/offload settings
+first, then MTU, then hugepage / core-isolation config.
 
 **DPDK won't start:**
 - `No free hugepages` → redo Part B step 2.
@@ -475,8 +512,8 @@ settings first, then MTU, then hugepage/core-isolation config.
 - Check the link is up (`ethtool`).
 - Verify clocking/reference for multi-layer coherency.
 
-**MIMO phase incoherency / slot jitter:** verify a common reference clock across
-tiles. <!-- TODO: reference-clock / capture-alignment requirement + expected jitter bound -->
+**MIMO phase incoherency across layers:** confirm the RFSoC's multi-tile
+synchronization (MTS) is applied so the ADC tiles share a phase-aligned clock.
 
 ---
 

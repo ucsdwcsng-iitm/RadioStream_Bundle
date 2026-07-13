@@ -48,6 +48,7 @@ fi
 cfg_get() { grep -E "^[[:space:]]*$1[[:space:]]*=" "$CFG" 2>/dev/null | head -1 | sed 's/#.*//; s/^[^=]*=//; s/^[[:space:]]*//; s/[[:space:]]*$//'; }
 
 LAYERS=$(cfg_get layers);        BW=$(cfg_get bandwidth)
+NCO=$(cfg_get nco_frequency)
 NSLOTS=$(cfg_get num_slots);     NSAVE=$(cfg_get slots_to_save)
 DL_IN=$(cfg_get dl_input);       UL_OUT=$(cfg_get ul_output)
 SOCK_UL=$(cfg_get socket_ul);    SOCK_DL=$(cfg_get socket_dl)
@@ -114,6 +115,7 @@ cat <<EOF
   ${C}Config${Z} ...... $CFG
   ${C}Layers${Z} ...... $LAYERS        ${DIM}(ADCs A..D, in order)${Z}
   ${C}Bandwidth${Z} ... ${REALBW:-?} MHz  ${DIM}(cfg $BW)${Z}   ${Y}<- the loaded FPGA bitstream MUST match${Z}
+  ${C}NCO${Z} ......... ${NCO:-0} MHz    ${DIM}(RF carrier; 0 = baseband)${Z}
   ${C}Send${Z} ........ transmit ${B}$NSLOTS${Z} slots, reading DL samples from ${B}$DL_IN${Z}
   ${C}Capture${Z} ..... save the first ${B}$NSAVE${Z} uplink slots to ${B}$UL_OUT${Z}
   ${C}NIC${Z} ......... $PCIE   ${DIM}(DPDK lcores $DPDK_LCORES)${Z}
