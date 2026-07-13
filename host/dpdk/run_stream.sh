@@ -91,8 +91,13 @@ else
 fi
 
 # config values sane
-case "$LAYERS" in 1|2|4|8) ok "layers = $LAYERS" ;; *) bad "layers = '$LAYERS' (must be 1, 2, 4, or 8)"; PROBLEMS=$((PROBLEMS+1)) ;; esac
-case "$BW" in 100|200|400) ok "bandwidth = $BW MHz" ;; *) bad "bandwidth = '$BW' (must be 100, 200, or 400)"; PROBLEMS=$((PROBLEMS+1)) ;; esac
+case "$LAYERS" in 1|2|4|8) ok "layers = $LAYERS  (ADCs A..D in order)" ;; *) bad "layers = '$LAYERS' (must be 1, 2, 4, or 8)"; PROBLEMS=$((PROBLEMS+1)) ;; esac
+case "$BW" in
+    100) REALBW="122.88" ;; 200) REALBW="245.76" ;; 400) REALBW="491.52" ;;
+    *)   REALBW="" ;;
+esac
+if [ -n "$REALBW" ]; then ok "bandwidth = $BW -> ${REALBW} MHz sampled"
+else bad "bandwidth = '$BW' (must be 100, 200, or 400)"; PROBLEMS=$((PROBLEMS+1)); fi
 
 # DL input file exists
 if [ -f "$DL_IN" ]; then ok "DL input file: $DL_IN"
@@ -107,8 +112,8 @@ else bad "socket directory not writable: $SDIR"; PROBLEMS=$((PROBLEMS+1)); fi
 hdr "What will happen"
 cat <<EOF
   ${C}Config${Z} ...... $CFG
-  ${C}Layers${Z} ...... $LAYERS        ${DIM}(streams / MIMO)${Z}
-  ${C}Bandwidth${Z} ... $BW MHz     ${Y}<- the loaded FPGA bitstream MUST be $BW MHz${Z}
+  ${C}Layers${Z} ...... $LAYERS        ${DIM}(ADCs A..D, in order)${Z}
+  ${C}Bandwidth${Z} ... ${REALBW:-?} MHz  ${DIM}(cfg $BW)${Z}   ${Y}<- the loaded FPGA bitstream MUST match${Z}
   ${C}Send${Z} ........ transmit ${B}$NSLOTS${Z} slots, reading DL samples from ${B}$DL_IN${Z}
   ${C}Capture${Z} ..... save the first ${B}$NSAVE${Z} uplink slots to ${B}$UL_OUT${Z}
   ${C}NIC${Z} ......... $PCIE   ${DIM}(DPDK lcores $DPDK_LCORES)${Z}
