@@ -1,0 +1,38 @@
+# Vivado build outputs & logs
+*.str
+*.log
+*.jou
+.Xil/
+*.asv
+Project/
+/export
+_ide/logs
+_ide/.wsdata
+*.lock
+
+# HLS build intermediates
+.autopilot/
+.apc/
+*.bc
+
+# Compiled host binaries & objects
+*.o
+*.d
+host/socket/consumer
+host/socket/producer
+
+# Host DPDK source is NOT distributed — we ship compiled binaries only.
+# (Refactored source lives here on the build machine; keep it in your private repo.)
+host/dpdk/src/
+
+# Runtime capture/log outputs generated next to the binaries
+host/dpdk/ul_slot_data.bin
+host/dpdk/total_dl_latency.bin
+host/dpdk/*.bit
+
+# Local capture output (users generate their own; keep only examples/data samples)
+/captures/
+
+# Decompressed bitstreams (regenerated on the board from .bit.gz)
+fpga/bitstreams/**/*.bit
+.ipynb_checkpoints/

@@ -1,0 +1,4 @@
+# Treat compiled/binary artifacts as binary (no line-ending munging, no text diff)
+*.bit.gz binary
+*.hwh    binary
+*.bin    binary
