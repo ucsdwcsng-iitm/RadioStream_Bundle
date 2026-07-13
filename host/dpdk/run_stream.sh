@@ -76,7 +76,7 @@ if [ -x ./dpdk_slot_transmission ]; then
         bad "DPDK is not installed on this machine — the sender can't run:"
         echo "$MISSING_LIBS" | sed 's/^/       missing: /'
         echo "       ${DIM}These programs need DPDK 24.11. Install it, or run on the streaming"
-        echo "       server that has it. See docs/02_server_setup.md.${Z}"
+        echo "       server that has it. See the main README (Part B / dependencies).${Z}"
         PROBLEMS=$((PROBLEMS+1))
     fi
 fi
