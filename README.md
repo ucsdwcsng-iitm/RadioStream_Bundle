@@ -5,7 +5,6 @@ IQ samples between the radio and an x86 host over a 100 Gbps link. This bundle i
 platform, packaged for easy reproduction. The platform lets the user play an arbitrary waveform
 out of the DACs, and capture the ADCs back on the host, at different bandwidths (**122.88 / 245.76 / 491.52 MHz**), frequencies (up to 5Ghz), and number of channels (Up to 4 channels for ADC and 2 for the DAC)
 
-The FPGA ships as prebuilt bitstreams and the host tools as compiled binaries.
 
 ---
 
