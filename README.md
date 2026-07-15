@@ -3,7 +3,7 @@
 RadioStream is a wideband, multi-antenna SDR platform built on the RFSoC: it streams
 IQ samples between the radio and an x86 host over a 100 Gbps link. This bundle is the **RFSoC 4x2** build of the
 platform, packaged for easy reproduction. The platform lets the user play an arbitrary waveform
-out of the DACs, and capture the ADCs back on the host, at different bandwidths (**122.88 / 245.76 / 491.52 MHz**), frequencies (up to 5Ghz), and number of channels (Up to 4 channels for ADC and 2 for the DAC)
+out of the DACs, and capture the ADCs back on the host, at different bandwidths (**122.88 / 245.76 / 491.52 MHz**), frequencies (up to 5GHz), and number of channels (Up to 4 channels for ADC and 2 for the DAC)
 
 
 ---
@@ -71,14 +71,14 @@ ties the parts together:
 
 ```
       x86 SERVER                                            RFSoC 4x2
-  ┌────────────────────────────┐                      ┌──────────────────┐
+  ┌────────────────────────────┐                       ┌──────────────────┐
   │ producer ─┐                │   100G QSFP (DPDK)    │                  │
-  │           ├─ dpdk_slot_ ───┼── DL samples ──────▶  │  DAC ─▶ RF out   │
+  │           ├─ dpdk_slot_      ─── DL samples ────▶    DAC ─▶ RF out    │
   │ consumer ─┘  transmission  │                       │  ADC ◀─ RF in    │
-  │  (local sockets) (controller) ◀── UL samples ──────┤  (122–491 MHz BW)│
+  │  (local sockets)              ◀── UL samples ──────  (122–491 MHz BW) │
   │        │                   │   slot-tick timing    │                  │
   │   read (MATLAB)            │                       │  FPGA = timebase │
-  └────────────────────────────┘                      └──────────────────┘
+  └────────────────────────────┘                       └──────────────────┘
 ```
 
 ---
@@ -134,7 +134,7 @@ record longer, raise `ram_buffer_gib` (up to your physical RAM), or lower
 
 ## What you need to install
 
-Three machines are involved; install only what matches the parts you'll touch.
+Two machines are involved; install only what matches the parts you'll touch.
 ⚠️ = version-critical.
 
 **Host server (x86-64, Linux — tested on Ubuntu 22.04)**
@@ -155,8 +155,7 @@ Three machines are involved; install only what matches the parts you'll touch.
 - No Vivado — the FPGA ships as compiled bitstreams.
 
 **Analysis workstation**
-- **MATLAB or GNU Octave** (any recent version). The reader uses only base functions
-  (`fopen`/`fread`/`typecast`/`reshape`) — **no toolboxes**. Everything downstream of
+- **MATLAB** (any recent version).  — **no toolboxes**. Everything downstream of
   the reader is your own code.
 
 ---
@@ -178,12 +177,11 @@ clocked, and the RF ports are connected the way your experiment expects.
    | Clocking | RFSoC 4x2 on-board clock; multi-ADC phase coherency uses the RFSoC's MTS | — |
    | Programming | Micro-SD card (PYNQ image) | — |
 
-2. **Link the QSFP:** connect the RFSoC's QSFP port to the host NIC port. Note the NIC's
+2. **Link the QSFP:** Connect the RFSoC's QSFP port to the host NIC port. Note the NIC's
    **PCIe address** (from `dpdk-devbind.py --status`, e.g. `0000:65:00.0`) — you pass it
    to DPDK as `-a <addr>` in Parts B and D.
 
-3. **RF connections:** wire the DAC/ADC SMAs — a loopback (DAC A → ADC A) for a bench
-   test, or antennas. Layers map to ports A, B, C, D in order (see Part C).
+3. **RF connections:** wire the DAC/ADC SMAs as your experiment expects
 
 4. **Verify the link is seen** (after the server is set up and the FPGA is programmed):
    ```bash
