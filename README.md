@@ -1,26 +1,18 @@
 # RadioStream — RFSoC 4x2 ↔ x86 Sample Streaming
 
 RadioStream is a wideband, multi-antenna SDR platform built on the RFSoC: it streams
-IQ samples between the radio and an x86 host over a 100 Gbps link, with the **FPGA**
-— not the host — keeping radio timing. This bundle is the **RFSoC 4x2** build of that
-platform, packaged so you can reproduce it without any HDL work. You play a waveform
-out of the DACs, capture the ADCs back on the host, and read the result — at one of
-three bandwidths (**122.88 / 245.76 / 491.52 MHz**), single- or multi-layer (MIMO).
-The FPGA ships as prebuilt bitstreams and the host tools as compiled binaries; no
-Vivado, no kernel drivers to write.
+IQ samples between the radio and an x86 host over a 100 Gbps link. This bundle is the **RFSoC 4x2** build of the
+platform, packaged for easy reproduction. The platform lets the user play an arbitrary waveform
+out of the DACs, and capture the ADCs back on the host, at different bandwidths (**122.88 / 245.76 / 491.52 MHz**), frequencies (up to 5Ghz), and number of channels (Up to 4 channels for ADC and 2 for the DAC)
+
+The FPGA ships as prebuilt bitstreams and the host tools as compiled binaries.
 
 ---
 
 ## The big picture — what you're setting up and why
 
-This platform moves IQ data between two machines that operate on very different
-clocks, as fast as the radio produces it. On one side is the **RFSoC 4x2**, whose
-DACs transmit RF and whose ADCs receive it, all driven by a deterministic sampling
-clock. On the other is an **x86 server**, where you generate the waveform to transmit
-and where you want the captured samples to land — but a general-purpose OS can't hit
-hard real-time deadlines. The two are joined by a **100 Gbps QSFP Ethernet link**,
-driven by **DPDK** (a kernel-bypass framework) on the host and a **100G Ethernet MAC
-(CMAC)** on the FPGA, because ordinary networking can't sustain raw ADC/DAC rates.
+The platform provides the required tools to move IQ data between two machines, **RFSoC 4x2** and **x86 server**. The two are joined by a **100 Gbps QSFP28 Ethernet link**, driven by **DPDK** (a kernel-bypass framework) on the host and a **100G Ethernet MAC
+(CMAC)** on the FPGA, because ordinary networking can't sustain raw ADC/DAC rates. 
 
 The trick that makes this reliable is that the **FPGA owns the timeline, not the
 host.** The FPGA divides time into fixed-length **slots** (0.5 ms) and tells the host
@@ -29,7 +21,7 @@ that the FPGA plays out the DACs — or **uplink (UL)** — the FPGA captures th
 sends those samples back — and all data on the link is tagged by slot so the two ends
 stay aligned even though the host runs asynchronously. This is why the datapath is
 counted in **slots** (`num_slots` to send, `slots_to_save` to keep) rather than raw
-time.
+time. For now, the slot granularity is fixed at 0.5 ms; however, this can be reduced to other values if needed. 
 
 On the host, that timeline is served by **three cooperating programs** — which is
 exactly what this bundle ships:
@@ -39,17 +31,17 @@ exactly what this bundle ships:
 - **`producer_dpdk`** — feeds your **DL waveform file** into the controller over a
   local UNIX socket (the "external application" on the transmit side).
 - **`consumer_dpdk`** — drains the **UL samples** back out of the controller over a
-  second local socket and writes them to a file you can read in MATLAB/Octave.
+  second local socket and writes them to a file you can read in MATLAB.
 
 So one run looks like this: `producer` reads your DL file → `dpdk_slot_transmission`
 sends it slot-by-slot to the FPGA → DACs transmit → ADCs capture → the FPGA streams
 UL samples back → `consumer` writes them to disk → you load them in MATLAB.
 
-You set this up in five parts, each building on the last:
+You set the system up in five parts, each building on the last:
 
-- **Part A — Connect the hardware.** Link the RFSoC QSFP to the host NIC and wire the RF ports.
+- **Part A — Hardware connections.** Link the RFSoC QSFP28 to the host NIC and wire the RF ports.
 - **Part B — Set up the server.** Give DPDK the NIC, hugepages, and quiet CPU cores, and match the FPGA's link settings (RS-FEC + jumbo frames).
-- **Part C — Program the FPGA.** Load a bitstream (which fixes the bandwidth) and bring up the 100G link.
+- **Part C — Program the FPGA.** FPGA boot-up and loading a bitstream (which fixes the bandwidth) and bring up the 100G link.
 - **Part D — Send & capture.** Run the datapath for a chosen number of slots.
 - **Part E — Read the capture.** De-multiplex the saved samples into per-layer IQ.
 
@@ -60,7 +52,7 @@ ties the parts together:
 > **The golden rule.** Three settings — **bandwidth** (122.88/245.76/491.52 MHz),
 > **number of layers**, and **Nyquist zone** (1 or 2) — must be *identical* across the
 > **FPGA bitstream**, the host **`stream.cfg`**, and the **reader**. If they disagree,
-> the link may still run but the samples come out meaningless.
+> the link may still run, but the samples come out meaningless.
 
 ---
 
