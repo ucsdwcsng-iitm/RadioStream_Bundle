@@ -1,83 +1,75 @@
 function iq = read_captured_samples(fname, num_layers, ny_zone)
-%READ_CAPTURED_SAMPLES  Read an RFSoC UL capture into per-layer complex IQ.
+%READ_CAPTURED_SAMPLES  Read a UL recording of the consumer (ul_output of stream.cfg) as complex samples.
 %
 %   iq = READ_CAPTURED_SAMPLES(fname, num_layers, ny_zone)
+%     fname       the recording, e.g. '../host/ul_slot_data.bin'
+%     num_layers  1, 2 or 4: must be layers_ul of stream.cfg (checked against <fname>.info if it is there)
+%     ny_zone     leave at 1 (default); 2 exchanges I and Q (mirrored spectrum)
+%     iq          [num_layers x N] complex, full scale +/-1 (LSB 2^-14); row k is channel k-1
 %
-%   Reads the raw uint16 capture written by consumer_dpdk (the `ul_output` file,
-%   e.g. host/dpdk/ul_slot_data.bin), de-multiplexes it into `num_layers`
-%   streams, and returns complex baseband IQ.
-%
-%   Inputs
-%     fname       path to the capture file (interleaved uint16 IQ)
-%     num_layers  number of layers/streams: 1, 2, 4, or 8
-%                 (must match `layers` in stream.cfg / the loaded bitstream)
-%     ny_zone     Nyquist zone of the RFDC: 1 or 2
-%                 (must match the zone set in fpga/board_setup.ipynb)
-%
-%   Output
-%     iq          [num_layers x N] complex double, scaled to +/-1 (LSB = 2^-14)
-%                 Row k is layer k. iq(k,:) is that layer's IQ stream.
-%
-%   Data layout (from the FPGA UL packing)
-%     The file is a stream of int16 words. Samples are grouped in blocks of
-%     (4 * num_layers) words; within each block every layer occupies 4
-%     consecutive words = two IQ samples (I,Q,I,Q). Nyquist zone 2 swaps I/Q.
-%
-%   Examples
-%     % single layer, zone 2
-%     iq = read_captured_samples('../host/dpdk/ul_slot_data.bin', 1, 2);
-%     plot(real(iq(1,:)));
-%
-%     % four layers, zone 1 — phase offset between layer 1 and 2
-%     iq = read_captured_samples('../host/dpdk/ul_slot_data.bin', 4, 1);
-%     phi12 = rad2deg(angle(sum(iq(1,:) .* conj(iq(2,:)))));
-%
-%   This is a plain reader only — bring your own downstream processing.
+%   File: int16 words I,Q,I,Q; the channels take turns every two samples (4 words per channel).
+%   Example:  iq = read_captured_samples('../host/ul_slot_data.bin', 1);  plot(real(iq(1,:)));
 
     if nargin < 3, ny_zone   = 1; end
     if nargin < 2, num_layers = 1; end
-    if ~ismember(num_layers, [1 2 4 8])
-        error('num_layers must be 1, 2, 4, or 8 (got %g).', num_layers);
+    if ~ismember(num_layers, [1 2 4])
+        error('num_layers must be 1, 2 or 4 (got %g).', num_layers);
     end
     if ~ismember(ny_zone, [1 2])
         error('ny_zone must be 1 or 2 (got %g).', ny_zone);
     end
 
-    % ---- Load raw uint16 words ----
     fid = fopen(fname, 'rb');
-    assert(fid ~= -1, 'Cannot open file: %s', fname);
+    if fid == -1
+        error('Can not open %s: check the path (relative to the current folder of MATLAB).', fname);
+    end
     u = fread(fid, inf, 'uint16=>uint16');
     fclose(fid);
 
-    % ---- De-mux into per-layer word streams ----
-    words_per_layer = 4;                       % 2 complex samples (I,Q,I,Q)
-    block = words_per_layer * num_layers;      % words per interleaving block
-    keep  = floor(numel(u) / block) * block;   % drop any ragged tail
+    % <file>.info from sink_file: the number of channels it recorded
+    info = [fname '.info'];
+    if exist(info, 'file')
+        txt = fileread(info);
+        k = strfind(txt, 'channels ');
+        if ~isempty(k)
+            ch = sscanf(txt(k(1):end), 'channels %d', 1);
+            if ~isempty(ch) && ch ~= num_layers
+                error('%s was recorded with %d channel(s) (layers_ul in stream.cfg), but num_layers is %d.', fname, ch, num_layers);
+            end
+        end
+    end
+    words_per_slot = 61440 * 2 * num_layers;   % 61440 samples per channel and slot, I and Q
+    if numel(u) == 0 || mod(numel(u), words_per_slot) ~= 0
+        error(['%s does not hold whole slots of %d channel(s) (%d bytes each). ' ...
+               'num_layers must be layers_ul of stream.cfg.'], fname, num_layers, 2 * words_per_slot);
+    end
+
+    % split into channels: blocks of 4 words per channel
+    words_per_layer = 4;
+    block = words_per_layer * num_layers;
+    keep  = floor(numel(u) / block) * block;
     if keep == 0
         error(['File "%s" has %d words — fewer than one %d-layer block ' ...
                '(%d words). Wrong num_layers, or empty capture?'], ...
                fname, numel(u), num_layers, block);
     end
     u = u(1:keep);
-    U = reshape(u, block, []);                 % [block x Nblocks]
+    U = reshape(u, block, []);
 
-    % ---- Convert each layer's words -> complex IQ ----
-    scale = 2^14;                              % LSB weight (Q1.14-ish)
-    N  = numel(U(1:words_per_layer, :)) / 2;   % complex samples per layer
+    scale = 2^14;
+    N  = numel(U(1:words_per_layer, :)) / 2;   % samples per channel
     iq = complex(zeros(num_layers, N));
 
     for L = 1:num_layers
         rows = (L-1)*words_per_layer + (1:words_per_layer);
-        w = reshape(U(rows, :), 1, []);        % this layer's words, in order
-
-        % two's-complement int16 -> double
-        a = double(typecast(uint16(w(1:2:end)), 'int16'));   % first word of each pair
-        b = double(typecast(uint16(w(2:2:end)), 'int16'));   % second word of each pair
+        w = reshape(U(rows, :), 1, []);
+        a = double(typecast(uint16(w(1:2:end)), 'int16'));   % I
+        b = double(typecast(uint16(w(2:2:end)), 'int16'));   % Q
 
         if ny_zone == 1
-            iq(L, :) = complex(a, b) / scale;   % (I, Q)
+            iq(L, :) = complex(a, b) / scale;
         else
-            iq(L, :) = complex(b, a) / scale;   % zone 2: I/Q swapped
+            iq(L, :) = complex(b, a) / scale;
         end
     end
 end

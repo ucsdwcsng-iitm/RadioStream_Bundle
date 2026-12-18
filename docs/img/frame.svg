@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 390" width="1180" height="390" role="img" aria-label="A frame of 20 slots with the example schedule, the order of the samples in a slot with two channels, and one sample of 16-bit I and 16-bit Q"><title>A frame of 20 slots with the example schedule, the order of the samples in a slot with two channels, and one sample of 16-bit I and 16-bit Q</title><defs><marker id="mc2410c" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c2410c"/></marker><marker id="m0f6cbd" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0f6cbd"/></marker><marker id="m5b6b7b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b7b"/></marker></defs><rect width="1180" height="390" rx="12" fill="#fbfcfd"/><text x="60" y="34" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1c2530" text-anchor="start">One frame = 10 ms = 20 slots.  Example: schedule = DDDDDDDDDDUUUUUUUU--</text>
+<rect x="60" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="85" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="85" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">0</text>
+<rect x="113" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="138" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="138" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">1</text>
+<rect x="166" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="191" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="191" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">2</text>
+<rect x="219" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="244" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="244" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">3</text>
+<rect x="272" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="297" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="297" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">4</text>
+<rect x="325" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="350" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="350" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">5</text>
+<rect x="378" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="403" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="403" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">6</text>
+<rect x="431" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="456" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="456" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">7</text>
+<rect x="484" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="509" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="509" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">8</text>
+<rect x="537" y="52" width="50" height="46" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"/>
+<text x="562" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#c2410c" text-anchor="middle">DL</text>
+<text x="562" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">9</text>
+<rect x="590" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="615" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="615" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">10</text>
+<rect x="643" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="668" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="668" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">11</text>
+<rect x="696" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="721" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="721" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">12</text>
+<rect x="749" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="774" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="774" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">13</text>
+<rect x="802" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="827" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="827" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">14</text>
+<rect x="855" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="880" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="880" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">15</text>
+<rect x="908" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="933" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="933" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">16</text>
+<rect x="961" y="52" width="50" height="46" rx="4" fill="#dbeafe" stroke="#0f6cbd" stroke-width="1.4"/>
+<text x="986" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#0f6cbd" text-anchor="middle">UL</text>
+<text x="986" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">17</text>
+<rect x="1014" y="52" width="50" height="46" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4"/>
+<text x="1039" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#94a3b8" text-anchor="middle">-</text>
+<text x="1039" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">18</text>
+<rect x="1067" y="52" width="50" height="46" rx="4" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4"/>
+<text x="1092" y="81" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#94a3b8" text-anchor="middle">-</text>
+<text x="1092" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="middle">19</text>
+<text x="52" y="116" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#44515e" text-anchor="end">slot</text>
+<path d="M219 122 L60 168 M269 122 L1117 168" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4" fill="none"/>
+<text x="60" y="192" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1c2530" text-anchor="start">One slot = 0.5 ms = 61,440 samples per channel (122.88 million samples per second)</text>
+<rect x="60.0" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="91.0" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="91.0" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 0</text>
+<rect x="126.25" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="157.25" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="157.25" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 1</text>
+<rect x="192.5" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="223.5" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="223.5" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 0</text>
+<rect x="258.75" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="289.75" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="289.75" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 1</text>
+<rect x="325.0" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="356.0" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="356.0" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 2</text>
+<rect x="391.25" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="422.25" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="422.25" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 3</text>
+<rect x="457.5" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="488.5" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="488.5" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 2</text>
+<rect x="523.75" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="554.75" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="554.75" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 3</text>
+<rect x="590.0" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="621.0" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="621.0" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 4</text>
+<rect x="656.25" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="687.25" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="687.25" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 5</text>
+<rect x="722.5" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="753.5" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="753.5" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 4</text>
+<rect x="788.75" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="819.75" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="819.75" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 5</text>
+<rect x="855.0" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="886.0" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="886.0" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 6</text>
+<rect x="921.25" y="208" width="63.25" height="44" rx="4" fill="#ffedd5" stroke="#c2410c" stroke-width="1.2"/>
+<text x="952.25" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 0</text>
+<text x="952.25" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 7</text>
+<rect x="987.5" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="1018.5" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="1018.5" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 6</text>
+<rect x="1053.75" y="208" width="63.25" height="44" rx="4" fill="#fed7aa" stroke="#c2410c" stroke-width="1.2"/>
+<text x="1084.75" y="227" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#44515e" text-anchor="middle">channel 1</text>
+<text x="1084.75" y="243" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1c2530" text-anchor="middle">sample 7</text>
+<text x="60" y="276" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#44515e" text-anchor="start">Order in memory with 2 channels: the channels take turns every two samples.</text>
+<text x="60" y="318" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1c2530" text-anchor="start">One sample = 4 bytes</text>
+<rect x="60" y="330" width="220" height="40" rx="7" fill="#fff" stroke="#5b6b7b" stroke-width="1.6"/>
+<text x="170.0" y="355.0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1c2530" text-anchor="middle">I: 16-bit integer</text>
+<rect x="284" y="330" width="220" height="40" rx="7" fill="#fff" stroke="#5b6b7b" stroke-width="1.6"/>
+<text x="394.0" y="355.0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1c2530" text-anchor="middle">Q: 16-bit integer</text>
+<text x="530" y="355" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#44515e" text-anchor="start">full scale is 2^14 = 16384</text></svg>

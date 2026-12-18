@@ -1,10 +1,7 @@
-# Reference Datasheets (not redistributed)
+# Data sheets (not included)
 
-Vendor documents are not included in this bundle for licensing reasons. Download
-them directly:
+Documents of the manufacturers are not part of this repository, for licensing reasons. Download them from the manufacturers:
 
-- **RFSoC 4x2 board** — schematic, reference manual: RealDigital / AMD-Xilinx RFSoC 4x2 product page <!-- TODO: exact URL -->
-- **Zynq UltraScale+ RFSoC (XCZU48DR)** — AMD datasheet DS926 <!-- TODO: link -->
-- **Micron DDR4 (MT40A2G4)** — Micron datasheet <!-- TODO: link -->
-
-<!-- TODO: list the specific docs your team relies on and their canonical URLs. -->
+- **RFSoC 4x2 board** (schematic, reference manual, highest input levels of the RF connectors): [RealDigital RFSoC 4x2 page](https://www.realdigital.org/hardware/rfsoc-4x2)
+- **Zynq UltraScale+ RFSoC XCZU48DR** (the chip on the board): [AMD data sheet DS926](https://docs.amd.com/r/en-US/ds926-zynq-ultrascale-plus-rfsoc)
+- **DDR4 memory MT40A512M16HA-075E** (used by the design): [Micron part page, with the data sheet](https://www.micron.com/products/memory/dram-components/ddr4-sdram/part-catalog/part-detail/mt40a512m16ha-075e)

@@ -1,513 +1,460 @@
-# RadioStream — RFSoC 4x2 ↔ x86 Sample Streaming
+# RadioStream: RFSoC 4x2 to PC sample streaming
 
-RadioStream is a wideband, multi-antenna SDR platform built on the RFSoC: it streams
-IQ samples between the radio and an x86 host over a 100 Gbps link. This bundle is the **RFSoC 4x2** build of the
-platform, packaged for easy reproduction. The platform lets the user play an arbitrary waveform
-out of the DACs, and capture the ADCs back on the host, at different bandwidths (**122.88 / 245.76 / 491.52 MHz**), frequencies (up to 5GHz), and number of channels (Up to 4 channels for ADC and 2 for the DAC)
+RadioStream streams IQ samples between an RFSoC 4x2 board and an x86 computer over a 100 Gb/s link, in real time and without gaps. You can
+transmit your own waveform, record the receivers, or connect your own program to both directions.
 
+| | This release |
+|---|---|
+| Sample rate | 122.88 MS/s per channel (100 MHz version) |
+| Channels | 1, 2 or 4: up to 4 receivers (UL) and 2 transmitters (DL), also at the same time |
+| Timing | slots of 0.5 ms, kept by the FPGA; every slot has a frame and a slot number |
 
----
+> **The 200 MHz and 400 MHz versions will be available soon.**
 
-## The big picture — what you're setting up and why
-
-The platform provides the required tools to move IQ data between two machines, **RFSoC 4x2** and **x86 server**. The two are joined by a **100 Gbps QSFP28 Ethernet link**, driven by **DPDK** (a kernel-bypass framework) on the host and a **100G Ethernet MAC
-(CMAC)** on the FPGA, because ordinary networking can't sustain raw ADC/DAC rates. 
-
-The trick that makes this reliable is that the **FPGA owns the timeline, not the
-host.** The FPGA divides time into fixed-length **slots** (0.5 ms) and tells the host
-when each one occurs. Every slot is either **downlink (DL)** — the host sends samples
-that the FPGA plays out the DACs — or **uplink (UL)** — the FPGA captures the ADCs and
-sends those samples back — and all data on the link is tagged by slot so the two ends
-stay aligned even though the host runs asynchronously. This is why the datapath is
-counted in **slots** (`num_slots` to send, `slots_to_save` to keep) rather than raw
-time. For now, the slot granularity is fixed at 0.5 ms; however, this can be reduced to other values if needed. 
-
-On the host, that timeline is served by **three cooperating programs** — which is
-exactly what this bundle ships:
-
-- **`dpdk_slot_transmission`** — the *host controller*. It runs the fast DPDK link to
-  the FPGA: follows the slot timing, packetizes DL samples, and receives UL samples.
-- **`producer_dpdk`** — feeds your **DL waveform file** into the controller over a
-  local UNIX socket (the "external application" on the transmit side).
-- **`consumer_dpdk`** — drains the **UL samples** back out of the controller over a
-  second local socket and writes them to a file you can read in MATLAB.
-
-So one run looks like this: `producer` reads your DL file → `dpdk_slot_transmission`
-sends it slot-by-slot to the FPGA → DACs transmit → ADCs capture → the FPGA streams
-UL samples back → `consumer` writes them to disk → you load them in MATLAB.
-
-You set the system up in five parts, each building on the last:
-
-- **Part A — Hardware connections.** Link the RFSoC QSFP28 to the host NIC and wire the RF ports.
-- **Part B — Set up the server.** Give DPDK the NIC, hugepages, and quiet CPU cores, and match the FPGA's link settings (RS-FEC + jumbo frames).
-- **Part C — Program the FPGA.** FPGA boot-up and loading a bitstream (which fixes the bandwidth) and bring up the 100G link.
-- **Part D — Send & capture.** Run the datapath for a chosen number of slots.
-- **Part E — Read the capture.** De-multiplex the saved samples into per-layer IQ.
-
-Work through them in order. A few details depend on your specific hardware (NIC model,
-PCIe address, board IP) — those are called out where you need them. Above all, one rule
-ties the parts together:
-
-> **The golden rule.** Three settings — **bandwidth** (122.88/245.76/491.52 MHz),
-> **number of layers**, and **Nyquist zone** (1 or 2) — must be *identical* across the
-> **FPGA bitstream**, the host **`stream.cfg`**, and the **reader**. If they disagree,
-> the link may still run, but the samples come out meaningless.
-
----
-
-## What's in this bundle
+![Block diagram](docs/img/system.svg)
 
 | Path | What it is |
-|------|-----------|
-| `fpga/bitstreams/{100,200,400}MHz/` | Prebuilt bitstreams (`.bit.gz`) + `.hwh` — one per bandwidth |
-| `fpga/board_setup.ipynb` | Board-side Jupyter notebook: load bitstream, start CMAC, configure RFDC |
-| `host/dpdk/dpdk_slot_transmission` | The host controller — the DPDK link to the FPGA |
-| `host/dpdk/producer_dpdk` | Feeds your DL waveform to the controller (transmit side) |
-| `host/dpdk/consumer_dpdk` | Drains UL samples from the controller to a file (capture side) |
-| `host/dpdk/run_stream.sh` + `stream.cfg` | One-terminal launcher + the shared runtime config |
-| `analysis/read_captured_samples.m` | Basic MATLAB/Octave **reader**: capture file → per-layer IQ |
-| `analysis/generate_tx_tone.m` | Basic MATLAB/Octave **TX generator**: sine tone → DL hex file |
-| `examples/data/` | One sample DL slot in **binary** form (reference only — the producer reads the **text** file `generate_tx_tone.m` makes) |
+|---|---|
+| `fpga/bitstreams/100MHz/` | bitstream and its description (`.hwh`) |
+| `host/program_board.sh` | programs the board from the computer, with the address and login in `stream.cfg` |
+| `fpga/program_fpga.py` | the part of it that runs on the board |
+| `fpga/board_setup.ipynb` | backup: programs the board from Jupyter on the board |
+| `host/dpdk_slot_transmission` | the **bridge** between network card and shared memory (ready-made program) |
+| `host/apps/` | **producer and consumer with source code**, to be changed for your application |
+| `host/stream.cfg` | settings of a run |
+| `host/setup_host.sh` | network card settings and hugepages, after every restart |
+| `host/run_stream.sh` | checks the computer and starts everything |
+| `analysis/` | MATLAB/Octave: make a DL waveform, read a recording |
+| `examples/data/` | one slot of a 5G signal for 1 channel, ready to send |
 
+**Contents:** [How the radio works](#how-the-radio-works) · [A: Hardware](#part-a-hardware) · [B: Set up the computer](#part-b-set-up-the-computer) ·
+[C: Program the board](#part-c-program-the-board) · [D: Run](#part-d-run) · [Connect your own application](#connect-your-own-application) ·
+[Troubleshooting](#troubleshooting) · [Known limits](#known-limits-of-this-release) · [Vivado board files](#optional-board-files-for-vivado)
+
+For a first run, get the files and work through parts A to D in order:
+```bash
+sudo apt install git
+git clone https://github.com/ucsdwcsng-iitm/RadioStream_Bundle.git
+cd RadioStream_Bundle
 ```
-      x86 SERVER                                            RFSoC 4x2
-  ┌────────────────────────────┐                       ┌──────────────────┐
-  │ producer ─┐                │   100G QSFP (DPDK)    │                  │
-  │           ├─ dpdk_slot_      ─── DL samples ────▶    DAC ─▶ RF out    │
-  │ consumer ─┘  transmission  │                       │  ADC ◀─ RF in    │
-  │  (local sockets)              ◀── UL samples ──────  (122–491 MHz BW) │
-  │        │                   │   slot-tick timing    │                  │
-  │   read (MATLAB)            │                       │  FPGA = timebase │
-  └────────────────────────────┘                       └──────────────────┘
-```
+
+| Word | Meaning here |
+|---|---|
+| DL, UL | downlink: from the computer to the antenna; uplink: from the antenna to the computer |
+| channel | one transmitter or receiver with its own samples |
+| carrier | the radio frequency in the middle of your signal |
+| DPDK | software that lets the bridge talk to the network card directly, without the operating system |
 
 ---
 
-## Bandwidth, slots, and how much you can capture
+## How the radio works
 
-**The three bandwidths.** A separate bitstream fixes each one. The bandwidth equals
-the complex IQ **sample rate** the RFDC delivers (each IQ sample is a 4-byte word:
-16-bit I + 16-bit Q):
+**Sampling.** The converters on the board run at 4915.2 MS/s, directly at radio frequency; there is no analog mixer.
 
-| Bandwidth (= sample rate) | Bytes/slot **per layer** | `stream.cfg` `bandwidth` | Bitstream folder |
+- **Receiving (UL):** a digital mixer in the RFSoC shifts the wanted carrier (`nco_ul`) to 0 Hz. The result is a complex signal with two
+  parts, I and Q. It is then filtered and reduced by a factor of 40: 4915.2 / 40 = **122.88 million complex samples per second** (MS/s) per channel.
+- **Transmitting (DL):** the same steps the other way round: your 122.88 MS/s are raised by 40 and shifted to the carrier (`nco_dl`).
+
+**Bandwidth.** 122.88 MS/s can represent 122.88 MHz around the carrier, from -61.44 to +61.44 MHz. The filters of the converters pass about 80% of it
+undisturbed, so use about **98 MHz**. That fits a 5G channel of 100 MHz, which is why this version is called "100 MHz". A tone at +10 MHz in your samples
+appears 10 MHz above the carrier.
+
+**Carrier.** Enter it in MHz in `stream.cfg`, up to 4915 MHz: `nco_ul` for receiving and `nco_dl` for sending. All receivers share one carrier, and so do both
+transmitters. To place channels at different frequencies, shift them in your own samples, inside the 98 MHz. The carrier stays the same
+during a run. The bridge sets the mixers so that your spectrum is the right way round in both directions; this
+was measured on the board at 500 and 3650 MHz. For a signal of full bandwidth, keep
+the carrier at least 60 MHz away from 0, from 2457.6 and from 4915.2 MHz: near these values the signal overlaps with its own mirror image. So **2450 MHz, for
+example, can not be used with the full bandwidth**; 2395 MHz can.
+
+**Nyquist zone.** Half the converter rate, 2457.6 MHz, separates two zones, and the converters have to know in which one the carrier lies. This is chosen
+automatically: `run_stream.sh` sends the carriers to a small helper on the board, which sets the converters. From the first run on, the FPGA keeps the control
+of the mixers. If the next run needs another zone, the helper therefore loads the bitstream again by itself: the start then takes about 20 seconds longer.
+
+**Slots and frames.** The FPGA divides time into **slots of 0.5 ms**. 20 slots are a **frame** of 10 ms, and frames are counted from 0 to 1023, so every
+slot has an exact address such as "frame 17, slot 5". This is the timing of 5G NR with 30 kHz subcarrier spacing. The **schedule** says what
+happens in each of the 20 slots: send (**DL**, computer to antenna), receive (**UL**, antenna to computer), both, or nothing.
+
+![Frame, slot and samples](docs/img/frame.svg)
+
+| | 1 channel | 2 channels | 4 channels |
 |---|---|---|---|
-| **122.88 MHz** | 245.76 KB | `100` | `fpga/bitstreams/100MHz/` |
-| **245.76 MHz** | 491.52 KB | `200` | `fpga/bitstreams/200MHz/` |
-| **491.52 MHz** | 983.04 KB | `400` | `fpga/bitstreams/400MHz/` |
+| Samples per slot | 61,440 | 122,880 | 245,760 |
+| Bytes per slot (4 bytes per sample) | 245,760 | 491,520 | 983,040 |
+| Data rate with a slot every 0.5 ms, per direction | 3.9 Gb/s | 7.9 Gb/s | 15.7 Gb/s |
 
-> In `stream.cfg` the mode is selected with the shorthand `bandwidth = 100 / 200 /
-> 400` (the nominal 5G channel labels), but the radio actually samples the full
-> **122.88 / 245.76 / 491.52 MHz** shown above — that's the number that sets your data
-> rate and file sizes.
+**The FPGA keeps the time, not the computer.** At the start of every slot it sends a *tick* to the computer. The computer answers two slots ahead:
+"receive in slot n+2", or the samples to send in slot n+2. The FPGA stores them in its own memory and starts the slot exactly on time.
+So short delays in the computer do not move the signal on the air. Samples that come too late are dropped as a whole slot.
 
-**Everything is counted in slots.** The FPGA's slot duration is currently **fixed at
-0.5 ms** (a compile-time constant in the bitstream — not runtime-changeable). One
-uplink slot therefore holds `sample_rate × 0.5 ms × 4 bytes` per layer, so **the
-captured file grows with both bandwidth and layer count**: doubling either doubles the
-bytes per slot. Bytes per slot = `layers × (per-layer size above)`.
+---
 
-**Capture limit — where you hit RAM.** The consumer buffers the capture in RAM
-(`ram_buffer_gib` in `stream.cfg`, **default 8 GiB**), so the maximum number of slots
-you can capture in one run is bounded by that buffer:
+## Part A: Hardware
 
+| Item | Specification | Example |
+|---|---|---|
+| RFSoC board | RFSoC 4x2 | |
+| Computer | x86-64, Linux, at least 8 processor cores | tested: Ubuntu 22.04, Xeon Gold 6142 |
+| Network card | 100G, NVIDIA/Mellanox **ConnectX-5** (tested; newer ConnectX cards should work, but were not tested) | [NVIDIA ConnectX-5 (user manual, with the card models)](https://docs.nvidia.com/networking/display/connectx5en) |
+| Transceivers | 2 x 100GBASE QSFP28, the same type at both ends | [NVIDIA transceivers and cables](https://www.nvidia.com/en-us/networking/interconnect/) |
+| Cable | between the two transceivers | [NVIDIA transceivers and cables](https://www.nvidia.com/en-us/networking/interconnect/) |
+
+Connect the QSFP port of the board to the network card. The channels are fixed to these connectors:
+
+| Channel | Receive (UL) | Transmit (DL) |
+|---|---|---|
+| 0 | ADC_B | DAC_A |
+| 1 | ADC_A | DAC_B |
+| 2 | ADC_C | none |
+| 3 | ADC_D | none |
+
+`layers_ul` (1, 2 or 4) and `layers_dl` (1 or 2) in `stream.cfg` say how many channels are used, always starting with channel 0. They can be different, for example
+4 receivers and 2 transmitters.
+
+---
+
+## Part B: Set up the computer
+
+**Values of your computer and board.** The first section of `host/stream.cfg` comes empty, because these values differ from system to system. Fill it in
+while you go through parts B and C:
+
+| Name in `stream.cfg` | What to write | Where to find it |
+|---|---|---|
+| `pcie_addr` | address of your network card | B2 |
+| `bridge_core`, `producer_core`, `sender_core`, `consumer_core` | four cores you reserved | B3 |
+| `board_addr` | address on the board's display | C, step 2 |
+| `board_user`, `board_password` | login of your board, if it is not the PYNQ default | C, step 3 |
+
+The scripts stop and say which value is missing or does not fit your computer: a card that is not there or not a ConnectX, a core that does not exist, is not reserved,
+is used twice or belongs to the other processor, a board that does not answer, or RS-FEC that differs between board and card.
+
+### B1. Packages (once)
+
+Ubuntu 22.04 or newer (the bridge needs glibc 2.34). DPDK does not have to be installed: it is part of the bridge.
+```bash
+sudo apt install gcc make ethtool pciutils libnuma1 ibverbs-providers
 ```
-max_slots  =  floor( ram_buffer_bytes / (layers × sample_rate × 0.5 ms × 4) )
-max_time   =  max_slots × 0.5 ms
+For C++ programs of your own also `g++`. These Ubuntu packages are enough; the NVIDIA driver package MLNX_OFED is not needed. The driver of the network card
+is part of Ubuntu, and `ibverbs-providers` brings the two libraries the bridge uses to reach the card (`libibverbs`, `libmlx5`).
+
+Tested with:
+
+| | Version |
+|---|---|
+| Ubuntu | 22.04.5 LTS, kernel 5.15.0-204-generic |
+| glibc | 2.35 |
+| DPDK | 21.11.9, inside the bridge |
+| gcc, make | 11.4.0, 4.3 |
+| ethtool | 5.16 |
+| Network card driver | `mlx5_core` of Ubuntu |
+| Network card libraries | `libibverbs`, `libmlx5` from MLNX_OFED 24.10-2.1.8.0, which was installed on the test computer. Those of Ubuntu's `ibverbs-providers` contain every function the bridge uses, but were not run yet |
+| Network card firmware | ConnectX-5 Ex, 16.35.4506 |
+
+### B2. Find the network card (once)
+
+```bash
+lspci | grep -i mellanox                        # e.g. 65:00.0 Ethernet controller: Mellanox ConnectX-5
+ls /sys/bus/pci/devices/0000:65:00.0/net        # the name of the interface, e.g. ens1f0np0
+cat /sys/bus/pci/devices/0000:65:00.0/{current_link_speed,current_link_width}      # should be 8.0 GT/s or more, 16
+```
+`65:00.0` and `ens1f0np0` are examples: **replace them with what `lspci` and `ls` show on your computer** in the commands you type (here and below). The scripts need no
+change: they take the card from `pcie_addr`.
+Write the address with `0000:` in front into `host/stream.cfg`, for example `pcie_addr = 0000:65:00.0`. A card with two ports has two addresses (`65:00.0` and
+`65:00.1`); take the port that is connected to the board.
+
+**Leave the card with its normal driver `mlx5_core`.** Many DPDK guides bind the card to `vfio-pci`; that is wrong for ConnectX cards.
+
+### B3. Reserve processor cores (once, then restart)
+
+The bridge, the producer and the consumer each need a processor core that Linux uses for nothing else. Otherwise they are interrupted now and then, and
+slots come late. The four cores in `stream.cfg` (empty at first; the numbers below are only an example):
+
+| Core | Used by | Name in `stream.cfg` |
+|---|---|---|
+| 4 | bridge: talks to the network card without pause (always 100% busy, that is normal) | `bridge_core` |
+| 5 | producer | `producer_core` |
+| 6 | bridge, second part: hands UL slots to the shared memory | `sender_core` |
+| 7 | consumer | `consumer_core` |
+
+Choose four free cores of your computer; 4 to 7 below is an example. **Write the four numbers into `stream.cfg`** (`bridge_core` and the three others), and use the same ones in
+`isolcpus` and `rcu_nocbs`:
+
+1. Open `/etc/default/grub` and add this to the text inside `GRUB_CMDLINE_LINUX_DEFAULT="..."`:
+   ```
+   isolcpus=4-7 rcu_nocbs=4-7 processor.max_cstate=1 intel_idle.max_cstate=0
+   ```
+   `isolcpus` keeps other programs away from the cores, `rcu_nocbs` moves housekeeping work of the kernel to other cores, and the last two
+   keep the cores from falling asleep (`intel_idle` only on Intel processors).
+2. ```bash
+   sudo update-grub && sudo reboot
+   ```
+3. Check after the restart:
+   ```bash
+   cat /sys/devices/system/cpu/isolated         # must show your four cores, e.g. 4-7
+   ```
+
+- **Hyper-threading:** every core then has a partner that shares its hardware, for example 4 and 20. Leave the partners free as well, or add them to
+  the list. `lscpu -e` shows which belong together (same number in the column CORE).
+- **Several processors:** take cores of the processor that the network card is connected to. `cat /sys/bus/pci/devices/0000:65:00.0/numa_node` shows its
+  number, `lscpu | grep NUMA` the cores that belong to it.
+- The test computer uses some more kernel settings for low delay (`idle=poll`, `nmi_watchdog=0`, `mitigations=off` and others). The list above was not tested alone;
+  if slots come late now and then, try these as well. `mitigations=off` switches off protection against attacks, so only use it on a computer for the lab.
+
+### B4. Network card settings and hugepages (after every restart)
+
+```bash
+sudo host/setup_host.sh
+```
+Nothing to change in the script: it finds the interface from `pcie_addr` in `stream.cfg`, and stops with a message if that is empty or wrong.
+
+The table shows what it does, only for doing it by hand. There, replace `ens1f0np0` with your interface (B2):
+
+| Setting | Command | Why |
+|---|---|---|
+| Jumbo frames | `sudo ip link set ens1f0np0 mtu 9000` | one packet carries 8 KB of samples |
+| Interface on | `sudo ip link set ens1f0np0 up` | |
+| RS-FEC | `sudo ethtool --set-fec ens1f0np0 encoding rs` | corrects transmission errors; **must be the same on the board**, otherwise there is no link |
+| Hugepages | `echo 1024 \| sudo tee /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages` | 2 GB of memory for the packets |
+
+Leave all other settings of the card as they are. It needs no IP address. The script prints the result at the end; to check it yourself (your interface again):
+```bash
+ethtool --show-fec ens1f0np0                    # Configured: RS. Active shows RS only when the link is up
+cat /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages              # 1024
 ```
 
-The limit depends only on the **aggregate** bandwidth (`layers × bandwidth`), so the
-table below is keyed on that. With the default **8 GiB** buffer:
-
-| Aggregate BW | Example config | Bytes/slot | Max slots | Max capture |
-|---|---|---|---|---|
-| 122.88 MHz | 1 × 122.88 | 245.76 KB | ~34,950 | ~17.5 s |
-| 245.76 MHz | 1 × 245.76 or 2 × 122.88 | 491.52 KB | ~17,476 | ~8.7 s |
-| 491.52 MHz | 1 × 491.52 or 2 × 245.76 | 983.04 KB | ~8,738 | ~4.4 s |
-| 983.04 MHz | 4 × 245.76 or 2 × 491.52 | 1.92 MB | ~4,369 | ~2.2 s |
-| 1.97 GHz | 4 × 491.52 (the max) | 3.75 MB | ~2,184 | ~1.1 s |
-
-So at the platform's ~2 GHz maximum you can hold about **1 s** of capture in 8 GiB. To
-record longer, raise `ram_buffer_gib` (up to your physical RAM), or lower
-`slots_to_save`.
-
 ---
 
-## What you need to install
-
-Two machines are involved; install only what matches the parts you'll touch.
-⚠️ = version-critical.
-
-**Host server (x86-64, Linux — tested on Ubuntu 22.04)**
-- ⚠️ **DPDK 24.11 runtime** — the shipped `dpdk_slot_transmission` is dynamically
-  linked to `librte_*.so.25`. A different major version **won't load**; Ubuntu
-  22.04's `apt` DPDK (21.11) will **not** work. Build 24.11 from source, or run on
-  a host that already has it. (The two socket tools need only glibc and run anywhere.)
-- `taskset` (util-linux), `root`/`sudo`, and hugepages — all used at run time.
-- To *rebuild* the binaries (only if your DPDK differs): `gcc`, `make`, `pkg-config`,
-  and `libdpdk-dev` matching your DPDK. Host source is not shipped in this bundle.
-
-**RFSoC 4x2 board**
-- ⚠️ **PYNQ image for RFSoC 4x2** <!-- TODO: confirm the exact PYNQ version --> —
-  provides Jupyter and the `pynq` Python package.
-- **`rfsoc_qsfp_offload`** (StrathSDR overlay package) — provides the `Overlay`
-  class + CMAC/RFDC drivers the notebook uses. `pip install` on the board.
-  <!-- TODO: pin the source/version you install -->
-- No Vivado — the FPGA ships as compiled bitstreams.
-
-**Analysis workstation**
-- **MATLAB** (any recent version).  — **no toolboxes**. Everything downstream of
-  the reader is your own code.
-
----
-
-## Part A — Connect the hardware
-
-**Why:** nothing works until the RFSoC and the host NIC are physically linked and
-clocked, and the RF ports are connected the way your experiment expects.
-
-1. **Bill of materials**
-
-   | Item | Spec | Part we use |
-   |------|------|------|
-   | RFSoC board | RFSoC 4x2 (Gen3, XCZU48DR) | — |
-   | Host server | x86-64, Linux | — |
-   | Host NIC | 100G, **RS-FEC capable** (ConnectX-5 / E810 class) | [FS.com 100G NIC](https://www.fs.com/products/119648.html) |
-   | QSFP28 transceivers | ×2 — one at the NIC, one at the RFSoC QSFP cage | [FS.com 100G QSFP28](https://www.fs.com/uk/products/69009.html) |
-   | Cabling | 100G QSFP28 link between the two transceivers | [FS.com QSFP28 cable](https://www.fs.com/uk/products/71009.html) |
-   | Clocking | RFSoC 4x2 on-board clock; multi-ADC phase coherency uses the RFSoC's MTS | — |
-   | Programming | Micro-SD card (PYNQ image) | — |
-
-2. **Link the QSFP:** Connect the RFSoC's QSFP port to the host NIC port. Note the NIC's
-   **PCIe address** (from `dpdk-devbind.py --status`, e.g. `0000:65:00.0`) — you pass it
-   to DPDK as `-a <addr>` in Parts B and D.
-
-3. **RF connections:** wire the DAC/ADC SMAs as your experiment expects
-
-4. **Verify the link is seen** (after the server is set up and the FPGA is programmed):
-   ```bash
-   lspci | grep -i eth                       # NIC visible on PCIe
-   ethtool ethX | grep -E 'Speed|Link detected'
-   ```
-
----
-
-## Part B — Set up the server
-
-**Why:** DPDK bypasses the kernel and drives the NIC directly, so you must reserve
-hugepage memory, hand the NIC to a DPDK driver, and set the link options (RS-FEC +
-jumbo frames) to exactly match what the FPGA expects — or the link won't come up.
-
-1. **Install DPDK 24.11** (see "What you need to install"). Confirm it's visible:
-   ```bash
-   pkg-config --modversion libdpdk          # expect 24.11
-   ```
-   > If a conda/radioconda environment shadows `pkg-config` and hides DPDK, run
-   > `conda deactivate` first.
-
-2. **Reserve hugepages:**
-   ```bash
-   echo 1024 | sudo tee /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages
-   grep Huge /proc/meminfo
-   ```
-
-3. **Bind the NIC to a DPDK driver:**
-   ```bash
-   dpdk-devbind.py --status                              # find the PCIe address
-   sudo dpdk-devbind.py --bind=vfio-pci 0000:65:00.0     # <-- TODO: your PCIe addr
-   ```
-
-4. **Match the FPGA's link options — RS-FEC + jumbo frames** (the FPGA CMAC uses
-   both; a mismatch drops packets or never links):
-   ```bash
-   sudo ip link set ethX mtu 9000                # jumbo frames
-   sudo ethtool --set-fec ethX encoding rs       # RS-FEC (Mellanox/ConnectX)
-   sudo ethtool --show-fec ethX                   # verify
-   ```
-
-5. **Isolate the CPU cores the datapath runs on** *(strongly recommended)*. The three
-   programs are pinned to fixed cores, and their timing is only as good as those cores
-   are quiet. If the Linux scheduler puts another task (or a timer/RCU callback) on one
-   of them, that program stalls for a few hundred µs — long enough to miss a 0.5 ms
-   slot and drop packets. Isolating the cores keeps the kernel off them.
-
-   **Who runs where** (defaults; each program pins itself, and `run_stream.sh` sets
-   these — override with the env vars shown):
-
-   | Program | Core(s) | What it does | Override |
-   |---|---|---|---|
-   | `consumer_dpdk` | **2** | UL capture — drains uplink samples from the controller over a local socket and writes them to `ul_output` | `CONSUMER_CORE` |
-   | `producer_dpdk` | **3** | DL feed — reads your `dl_input` waveform and pushes it to the controller over a local socket | `PRODUCER_CORE` |
-   | `dpdk_slot_transmission` | **4–7** | The host controller — the DPDK link to the FPGA: follows the slot ticks, sends DL and receives UL over the NIC | `DPDK_LCORES` |
-
-   So the datapath uses **cores 2–7**. (Leave core 0 for the OS.) Pick cores that are on
-   the **same NUMA node as the NIC** — check with `cat /sys/class/net/ethX/device/numa_node`
-   and `lscpu` — so DMA doesn't cross sockets.
-
-   **How to isolate them** — hand cores 2–7 to the datapath at boot via the kernel
-   command line:
-   ```bash
-   sudo nano /etc/default/grub
-   # add these to GRUB_CMDLINE_LINUX (keep existing content):
-   #   isolcpus=2-7 nohz_full=2-7 rcu_nocbs=2-7
-   sudo update-grub        # Ubuntu/Debian  (RHEL: grub2-mkconfig -o /boot/grub2/grub.cfg)
-   sudo reboot
-   ```
-   - `isolcpus=2-7` — the scheduler won't place normal tasks on these cores.
-   - `nohz_full=2-7` — stops the periodic scheduler tick on them (removes its jitter).
-   - `rcu_nocbs=2-7` — offloads RCU callbacks so they don't fire on these cores.
-
-   **Verify after reboot:**
-   ```bash
-   cat /sys/devices/system/cpu/isolated        # expect: 2-7
-   cat /proc/cmdline                            # shows the flags took effect
-   ```
-   *(Optional, for the last bit of jitter:* stop `irqbalance` and steer device IRQs
-   away from 2–7 so interrupts land on the housekeeping cores.)* If you use different
-   cores, set `CONSUMER_CORE` / `PRODUCER_CORE` / `DPDK_LCORES` to match when you launch.
-
-The three programs in `host/dpdk/` are **precompiled** — nothing to build.
-
----
-
-## Part C — Program the FPGA
-
-**Why:** the bitstream both fixes the sampling **bandwidth** (a separate bitstream per
-122.88 / 245.76 / 491.52 MHz) and instantiates the 100G Ethernet MAC. Loading it and
-bringing up the CMAC (with RS-FEC on) is what makes the QSFP link come alive. You do
-this from the board's own PYNQ/Jupyter environment — not from the streaming server.
+## Part C: Program the board
 
 <p align="center">
-  <img src="fpga/img/rfsoc4x2_board_setup.png" alt="RFSoC 4x2 board — SD card, boot switch, USB, power, QSFP, and the ADC A–D / DAC A–B RF ports" width="480">
+  <img src="fpga/img/rfsoc4x2_board_setup.png" alt="RFSoC 4x2 board: SD card, boot switch, power, USB, QSFP and the RF connectors" width="480">
 </p>
 
-1. **Pick the bitstream for your bandwidth** — each folder has the gzipped bitstream
-   and its matching `.hwh` (keep them together; PYNQ needs the `.hwh` beside the `.bit`):
-
-   | Bandwidth (sample rate) | File | Notebook `BW` |
-   |-----------|------|------|
-   | 122.88 MHz | `fpga/bitstreams/100MHz/eth_project_wrapper.bit.gz` | `"100MHz"` |
-   | 245.76 MHz | `fpga/bitstreams/200MHz/eth_project_wrapper.bit.gz` | `"200MHz"` |
-   | 491.52 MHz | `fpga/bitstreams/400MHz/eth_project_wrapper.bit.gz` | `"400MHz"` |
-
-   Bitstreams are gzipped (34 MB → ~4.6 MB; the 34 MB is fixed by the XCZU48DR
-   device). The notebook decompresses automatically, or do it manually:
+1. Insert the micro-SD card with the standard PYNQ image **(1)**, set the boot switch to SD **(2)**, connect power and USB **(3)** and switch on **(4)**.
+2. Write the address on the board's display into `host/stream.cfg`, for example `board_addr = 192.168.1.50` (an example: use yours). The computer must reach the board over the normal network, or over
+   USB; then the address is `192.168.3.1`.
+3. Check the login in the same file. `board_user` and `board_password` are the defaults of the PYNQ image. **If your board has another login, change them there.**
+   The password is then readable in this file, so do not publish or commit it. If you prefer not to store it, leave `board_password` empty: the script asks for it.
+4. Program the board:
    ```bash
-   gunzip -k fpga/bitstreams/200MHz/eth_project_wrapper.bit.gz   # -k keeps the .gz
+   host/program_board.sh
    ```
+   It copies the bitstream and `fpga/program_fpga.py` to the board and starts them. This takes about half a minute, and the output must contain
+   `FPGA programmed, CMAC started`. At the end it checks the link. RS-FEC is switched on, as by `setup_host.sh`; the script stops if the network card is set
+   differently. For RS-FEC off: `sudo host/setup_host.sh --fec off` and `host/program_board.sh --no-fec`.
 
-2. **Boot the board and open Jupyter.** Insert the PYNQ micro-SD card **(1)**, set the
-   boot switch to SD **(2)**, connect USB **(3)** and power **(4)**, then slide the
-   power switch on. After ~40 s the green **DONE**/**INIT** LEDs light and the four
-   white user LEDs come up. The board's small **OLED shows its IP address** — open
-   `http://<that-ip>/lab` in a browser (or `http://192.168.3.1/lab` over the USB
-   connection). Log in with the password **`xilinx`**. Full walkthrough:
-   [RFSoC 4x2 getting started](https://www.rfsoc-pynq.io/rfsoc_4x2_getting_started.html).
+**Program the board again after every power-on,** and whenever DL looks shifted in time. It resets the radio. A helper for the Nyquist zones stays active on the board until it is
+switched off; `run_stream.sh` talks to it without a login.
 
-3. **Get the files onto the board.** In Jupyter Lab, **drag-and-drop**
-   `fpga/board_setup.ipynb` and the `bitstreams/` folder into the file browser (or use
-   its Upload button). Keep them in the **same directory** on the board.
+**Backup without the script:** copy `fpga/board_setup.ipynb`, `fpga/program_fpga.py` and `fpga/bitstreams` into one folder on the board, open `http://<address>/lab` and run the cell of the notebook.
 
-4. **Run `board_setup.ipynb`** — set `BW` (`"100MHz"`/`"200MHz"`/`"400MHz"`) at the top
-   and run all cells. It decompresses the bitstream, loads the overlay, enables RS-FEC
-   and starts the CMAC, and configures the RFDC (Nyquist zone + decimation/
-   interpolation). The core of it:
-   ```python
-   from rfsoc_qsfp_offload.overlay import Overlay
-   ol = Overlay("eth_project_wrapper.bit", ignore_version=True)   # .hwh beside it
-   ol.cmac_usplus_0.mmio.write(0x107C, 0x3)   # RS-FEC enable (rx+tx)
-   ol.cmac_usplus_0.mmio.write(0x1000, 0x7)   # RS-FEC indication/correction
-   ol.cmac_usplus_0.start()                    # start the 100G CMAC
-   ```
-
-5. **Verify:** `ol.is_loaded()` returns `True`, and after `cmac_usplus_0.start()` the
-   host NIC shows the link up (`ethtool ethX | grep -i 'link detected'`).
-
-**Which converters are active (layers → ADC/DAC ports).** The RFSoC 4x2 exposes four
-receive inputs — **ADC A, B, C, D** — and two transmit outputs — **DAC A, B** (see the
-board photo). The design enables them **in order, A → B → C → D** (uplink) and
-**A → B** (downlink): layer 1 uses ADC A, layer 2 ADC B, and so on. Because the ADCs
-are enabled in tile pairs, the **currently supported active-layer counts are even
-numbers (2 and 4)**; single-layer (ADC A only) is used for a basic bring-up test. So
-your `layers` in `stream.cfg` fills these ports from A upward.
-
-> Remember the golden rule: the `BW`, layer count, and Nyquist zone you use here must
-> match `bandwidth`, `layers`, and the reader's `ny_zone` on the host (Parts D–E).
+More about the board: [RFSoC 4x2 getting started](https://www.rfsoc-pynq.io/rfsoc_4x2_getting_started.html).
 
 ---
 
-## Part D — Send & capture samples
+## Part D: Run
 
-**Why:** this is the actual experiment — the host sends your DL waveform to the DACs
-and saves the UL samples the ADCs produced. One config file drives all three programs
-so the settings can't drift apart.
+1. **Settings:** `host/stream.cfg`. The most important ones:
 
-1. **Make a DL waveform to send.** The producer sends a text hex file (see the layout
-   below). Generate a 10 MHz single-tone slot with the bundled MATLAB/Octave helper:
+   | Name | Meaning |
+   |---|---|
+   | `layers_ul`, `layers_dl` | number of receivers (1, 2 or 4) and of transmitters (1 or 2) |
+   | `schedule` | 20 letters for the 20 slots of a frame: `D` send, `U` receive, `B` both, `-` nothing. Example: `DDDDDDDDDDUUUUUUUU--` |
+   | `nco_ul`, `nco_dl` | carrier in MHz for receiving and for sending, from 0 to below 4915.2; see [How the radio works](#how-the-radio-works) |
+   | `num_slots` | length of the run; 2000 slots are one second; 0 = until Ctrl+C |
+   | `dl_input` | `tone` (10 MHz test tone), a text file with one slot of samples, which is repeated (`../examples/data/5g_100MHz_1_channel.txt` for 1 channel), or `own` for your own source |
+   | `slots_to_save`, `ul_output` | how many UL slots are recorded, and where |
+
+   At the end of the file is a list of **fixed values**: sampling rate, decimation, slot length, the 200 us deadline for DL samples, the 50 UL slots left out at the
+   start. They belong to the bitstream and the tested setup, are only there for information, and can not be changed.
+
+2. **Start:**
+   ```bash
+   cd host
+   sudo ./run_stream.sh --check      # check the computer and show what would happen (programs that are missing are built)
+   sudo ./run_stream.sh
+   ```
+   File names are relative to the folder `host`. The script tells you what to fix if something is missing. The radio starts at the next frame 0, after up to
+   15 seconds.
+   `apps/rs_status` shows live what passes through.
+
+3. **Read the recording** (MATLAB or Octave):
    ```matlab
    cd analysis
-   % args: outfile, tone_Hz, layers, bandwidth, ny_zone
-   generate_tx_tone('../host/dpdk/tx_tone_10MHz.txt', 10e6, 1, 100, 1);
+   iq = read_captured_samples('../host/ul_slot_data.bin', 1);    % file, number of channels; iq(k,:) is channel k-1
+   plot(real(iq(1,:)));
    ```
-   This writes one slot (`layers × bw_factor × 61440` samples). The producer loops that
-   one slot for the whole run, so one slot is all you need.
+   The second argument must be `layers_ul` of the run. The script stops with an error if it does not fit the file (`sink_file` writes `ul_slot_data.bin.info` next to it).
 
-2. **Configure the run** — edit `host/dpdk/stream.cfg`:
-   ```ini
-   layers        = 1                    # active layers → ADCs/DACs A..D (even counts 2/4; 1 = bring-up)
-   bandwidth     = 100                  # 100|200|400  → 122.88|245.76|491.52 MHz — MUST match the bitstream
-   nco_frequency = 0                    # RF carrier in MHz (+/-, decimals ok); 0 = baseband
-   num_slots     = 1000                 # 0.5 ms slots to transmit
-   slots_to_save = 2                    # UL slots to capture (bounded by RAM — see the capture-limits table)
-   dl_input      = tx_tone_10MHz.txt    # file to SEND from (text hex IQ, one 32-bit word/line)
-   ul_output     = ul_slot_data.bin     # file to SAVE captured samples to
-   ```
-   Keep `layers`, `bandwidth`, and `ny_zone` identical to what you passed to
-   `generate_tx_tone` and set on the FPGA (the golden rule). **`nco_frequency`** sets the
-   digital up/down-conversion carrier: the sender converts it to the RFDC NCO tuning
-   word and ships it in every slot's control packet, so your `10e6` baseband tone comes
-   out at `nco_frequency + 10 MHz`. Leave it `0` for a baseband bench/loopback test.
+**Your own waveform:** `generate_tx_tone.m` shows how to write a DL file: one slot, one 32-bit hex word per sample (`QQQQIIII`), 61440 samples per
+channel, the channels taking turns every two samples. For example a 10 MHz tone for 1 channel, in MATLAB or Octave:
+```matlab
+cd analysis
+generate_tx_tone('tx_tone_10MHz.txt', 10e6, 1);      % file, tone frequency in Hz, number of channels
+```
+Then set `dl_input = ../analysis/tx_tone_10MHz.txt` in `stream.cfg`.
 
-3. **Run the whole datapath from one terminal:**
-   ```bash
-   cd host/dpdk
-   sudo ./run_stream.sh              # asks before starting
-   sudo ./run_stream.sh --check      # only verify the setup + show what it'll do
-   sudo ./run_stream.sh --yes        # skip the confirmation prompt
-   ```
-   Before starting, `run_stream.sh` **checks your setup** (DPDK present, hugepages
-   reserved, binaries + input file present, config valid) and prints a plain-English
-   summary — how many slots it will send and where it will save the capture — then
-   waits for you to confirm. It starts the consumer (UL capture) and producer (DL
-   feed) in the background and runs the DPDK sender in the foreground; the sender
-   **self-stops** after `num_slots`, and the consumer writes `ul_output`. **Ctrl-C**
-   stops early and cleans everything up. Override core pinning with
-   `DPDK_LCORES=4-7 CONSUMER_CORE=2 PRODUCER_CORE=3 sudo ./run_stream.sh`.
+**To see the test tone,** connect DAC_A to ADC_B with a cable and an attenuator (the [board manual](https://www.realdigital.org/hardware/rfsoc-4x2) gives the highest level the inputs stand).
+With the settings as shipped (`nco_ul` = `nco_dl`, all slots `B`) the spectrum then shows one line at +10 MHz. With other carriers, or slots that are only `D` or
+only `U`, the receivers do not see the tone. Without a cable the recording contains only noise and a very weak leakage of the tone.
 
-   <details>
-   <summary>Prefer to drive the three programs by hand (three terminals)?</summary>
+> With the settings as shipped, the board transmits a tone at 510 MHz on DAC_A. Connect an antenna only if you are allowed to transmit on that frequency.
 
-   ```bash
-   taskset -c 2 ./consumer_dpdk                                                   # T1: capture
-   sudo ./dpdk_slot_transmission -l 4-7 -n 4 --proc-type=auto -a 0000:65:00.0     # T2: sender
-   sudo taskset -c 3 ./producer_dpdk                                              # T3: DL feed
-   ```
-   Each reads `./stream.cfg` by default (`--config <file>` or `STREAM_CFG=<file>` to
-   override). For the DPDK sender, app args go **after** the `--`:
-   `sudo ./dpdk_slot_transmission -l 4-7 -a 0000:65:00.0 -- --config ./exp2.cfg`.
-   </details>
+**What is normal:** the first 50 UL slots are not delivered (the receivers settle), and the first DL slot stays empty.
 
-### How the DL waveform is laid out (what the generator produces)
-
-The transmit file is the **mirror of the capture** (Part E): a text file with **one
-hex word per complex sample**, `layers × bw_factor × 61440` words per slot. Each word
-carries **I then Q** (16 bits each) — the `I I Q Q` ordering — full-scale ±1 with
-`LSB = 2^-14`. For more than one layer, samples are **block-interleaved by layer**:
-each block holds 2 samples per layer in order **A, B, C, D**, the same aggregation the
-reader undoes. `generate_tx_tone.m` writes all of this for you — you never hand-pack
-words.
-
-**Nyquist zone 2 — reverse I and Q.** In zone 2 the radio transmits the DAC's
-**2nd-Nyquist image**, which is a frequency-**mirrored** (spectrally inverted) copy of
-your baseband. To make the tone land where you intend, the generator
-**pre-swaps I and Q** (equivalent to conjugating the baseband: it flips the tone's
-frequency sign, so the image folds it back to the wanted `+f`). So the same tone is
-packed `(I, Q)` for zone 1 and `(Q, I)` for zone 2 — pass the `ny_zone` you set on the
-board, and it stays consistent with `read_captured_samples.m`.
+**Memory:** the recording is kept in memory until the end: 246 KB per slot and channel, so 4 channels need about 2 GB per second.
 
 ---
 
-## Part E — Read the capture
+## Connect your own application
 
-**Why:** the capture file is raw interleaved `int16` words. The reader de-multiplexes
-it into per-layer complex IQ — which is why it needs the same **layers** and
-**Nyquist zone** you used everywhere else.
+### How it is built
 
-```matlab
-cd analysis
-% args: file, num_layers, ny_zone — MUST match stream.cfg + the bitstream
-iq = read_captured_samples('../host/dpdk/ul_slot_data.bin', 1, 1);
+| Program | Task | Change it? |
+|---|---|---|
+| **bridge** (`dpdk_slot_transmission`) | follows the ticks of the FPGA, sends DL slots and receives UL slots over the network card | no, ready-made |
+| **producer** | asks your **source** for the samples of every DL slot and puts them into the shared memory | only the source |
+| **consumer** | takes every UL slot from the shared memory and gives it to your **sink** | only the sink |
 
-plot(real(iq(1,:)));                                  % layer 1, real part
-% phase offset between layers 1 and 2 (multi-layer captures):
-% phi12 = rad2deg(angle(sum(iq(1,:) .* conj(iq(2,:)))));
+The three programs are separate, so that a slow or crashing application can not disturb the radio. They exchange whole slots through shared memory, which
+was 2 to 4 times faster than a socket in our tests. Each of them can be stopped and started again while the others run.
+
+You write **one function** for each direction you need. Timing, shared memory, restarts and late data are handled in `rs_client.c`.
+
+### Send your own samples (DL)
+
+1. Open `host/apps/my_source.c` and fill in `fill_slot()`. It is called once for every DL slot:
+   ```c
+   int fill_slot(int16_t *iq, size_t samples, const rs_slot_info *info)
+   {
+       for (size_t k = 0; k < samples / info->channels; k++) {          /* 61440 samples per channel */
+           size_t i = 2 * rs_sample(info->channels, 0, k);              /* channel 0, sample k */
+           iq[i]     = my_i(k);                                         /* I, full scale is 16384 */
+           iq[i + 1] = my_q(k);                                         /* Q */
+       }                                                                /* ... the same for channel 1 */
+       return 0;                    /* 0: send the slot   1: send nothing in this slot   -1: stop the program */
+   }
+   ```
+   `info->frame` and `info->slot` say when the slot is on the air. Open files, sockets or devices in `source_init()`, close them in `source_exit()`.
+   The buffer contains old samples, so write all channels, or set unused ones to 0.
+2. Build it: `make -C host/apps producer SOURCE=my_source`
+3. Set `dl_input = own` in `stream.cfg` and start as usual with `run_stream.sh`. If you write a file name there instead, it is passed to
+   `source_init()` as `argv[1]`.
+
+![Timing of a DL slot](docs/img/dl_timing.svg)
+
+On average, `fill_slot()` must be faster than the DL slots follow each other: 0.5 ms if every slot is DL. A single call may take longer, up to about 1.5 ms.
+If your samples come too late, **that slot stays empty**. They are not sent in a later slot (one exception: see [known limits](#known-limits-of-this-release)), and UL is not affected. The producer prints how many slots were in time, too late or skipped.
+
+### Use the received samples (UL)
+
+1. Open `host/apps/my_sink.c` and fill in `on_slot()`. It is called once for every UL slot, in order:
+   ```c
+   int on_slot(const int16_t *iq, size_t samples, const rs_slot_info *info)
+   {
+       /* iq[2 * rs_sample(info->channels, c, k)] is I of sample k on channel c, the next value is Q */
+       return 0;                    /* 0: go on   -1: stop the program */
+   }
+   ```
+2. Build it: `make -C host/apps consumer SINK=my_sink`
+3. Start as usual. `ul_output` and `slots_to_save` are passed to `sink_init()` as `argv[1]` and `argv[2]`.
+
+The samples are valid only until you return. Return within the time of a slot on average; about 8 ms of delay are buffered. For slow work, such as a disk or
+a plot, copy the samples and let another thread do it. If you are too slow for longer, whole slots are missing:
+
+| Field | Meaning |
+|---|---|
+| `info->frame`, `info->slot` | when the samples were received |
+| `info->skipped` | scheduled UL slots that are missing just before this one |
+| `info->lost_packets` | network packets lost in this slot; their samples are zeros |
+
+### Ready-made examples
+
+| Example | What it does | Arguments |
+|---|---|---|
+| `source_file` | repeats one slot from a text file | file |
+| `source_tone` | test tone on all channels | MHz, amplitude 0 to 1 |
+| `sink_file` | records the first slots | file, number of slots |
+| `sink_count` | only counts, to test the speed | |
+| `sink_udp` | streams every n-th slot to another program, also on another computer or in Python | address, port, n |
+
+With your own arguments, start the programs yourself, each in its own terminal, from the folder `host`. **Use your own cores and `pcie_addr` from `stream.cfg`** in place of
+7, 5, 4 and `0000:65:00.0`:
+
+```bash
+cd apps && make && make consumer SINK=sink_udp && cd ..
+taskset -c 7 apps/consumer 127.0.0.1 5005 10                        # terminal 1
+taskset -c 5 apps/producer ../examples/data/5g_100MHz_1_channel.txt # terminal 2
+sudo ./dpdk_slot_transmission -l 4 -a 0000:65:00.0 --proc-type=primary --file-prefix=radiostream      # terminal 3
 ```
 
-`iq` is `[num_layers x N]` — row `k` is layer `k`. Everything after this point is
-your own processing.
+Started by hand, nothing sets the Nyquist zones: the board keeps those of the last `run_stream.sh` run, or zone 1 after programming. For a carrier above
+2457.6 MHz, run `sudo ./run_stream.sh` with the same carriers once before.
 
-### How the capture is laid out (what the reader undoes)
+`run_stream.sh` starts what is built as `apps/producer` and `apps/consumer`. After such a test, build the recorder again with `make consumer`, and your own
+source, if you had one, with `make producer SOURCE=my_source`.
 
-The file is one long stream of **16-bit words** (stored as `uint16`, interpreted as
-signed `int16`, two's-complement). Each word is one sample component — an **I** or a
-**Q** — scaled so full-scale is ±1 with `LSB = 2^-14` (divide by `2^14`). Two words
-make one complex sample.
+### A program with its own main loop
 
-Samples from all active layers are **interleaved in fixed blocks**. Every layer
-contributes **4 words per block** = two complex samples in `I, Q, I, Q` order, and the
-block holds the layers back-to-back in order **A, B, C, D** (layer 1 first). So a
-block is `4 × num_layers` words and repeats for the whole file:
+Call the functions of `rs_client.h` directly. `rs_client.c` has to be compiled as C, also for a C++ program:
 
-```
-1 layer  (block = 4 words):
-  [ I Q I Q ] [ I Q I Q ] ...
-    L1          L1
-
-2 layers (block = 8 words):
-  [ I Q I Q | I Q I Q ] [ I Q I Q | I Q I Q ] ...
-    L1(A)     L2(B)       L1(A)     L2(B)
-
-4 layers (block = 16 words):
-  [ I Q I Q | I Q I Q | I Q I Q | I Q I Q ] ...
-    L1(A)     L2(B)     L3(C)     L4(D)
+```bash
+gcc -O3 -c rs_client.c && g++ -O3 my_program.cpp rs_client.o -lrt -o my_program
 ```
 
-The reader reshapes the stream into `4·num_layers`-word blocks, pulls each layer's 4
-words out of every block, and pairs them into complex samples. **This is exactly why
-`num_layers` must be right** — give it the wrong layer count and the blocks are cut in
-the wrong place, so every layer is a scramble of the others.
+```c
+rs_dl *d = rs_dl_open(channels, 1);                         rs_ul *u = rs_ul_open(channels, 1);
+int16_t *tx = rs_dl_get(d, &info, 200);  /* ... */          const int16_t *rx = rs_ul_get(u, &info, 200);  /* ... */
+if (!rs_dl_submit(d)) { /* too late */ }                    rs_ul_release(u);
+```
 
-**Nyquist zone decides which word is I and which is Q.** Within a `(w0, w1)` word pair:
+`rs_dl_open()` and `rs_ul_open()` return NULL if something is wrong and print the reason. `rs_dl_get()` and `rs_ul_get()` return NULL if there is no slot within the
+given time (here 200 ms), for example because the bridge is not running: just call them again.
 
-| `ny_zone` | Complex sample | Meaning |
-|-----------|----------------|---------|
-| **1** | `w0 + j·w1` | words are already `(I, Q)` |
-| **2** | `w1 + j·w0` | the RFDC folds the 2nd Nyquist zone, so I/Q arrive **swapped** — the reader swaps them back |
-
-Get the zone wrong and the layer's spectrum comes out conjugated/mirrored (the signal
-looks like it's at `-f` instead of `+f`), even though the amplitudes look plausible —
-which is why `ny_zone` must match the zone you set in `board_setup.ipynb`.
+One producer and one consumer can run at a time; a second one is refused.
 
 ---
 
 ## Troubleshooting
 
-**Packet drops during streaming** (usually on the UL / ADC→host path):
-- **RS-FEC mismatch** — the FPGA CMAC runs RS-FEC, so the NIC must too (Part B step 4).
-  If the first packet of each slot drops, check NIC FEC first.
-- **NIC MTU not raised** for jumbo frames — large frames get dropped (set MTU 9000).
+| Problem | What to do |
+|---|---|
+| `program_board.sh`: "Permission denied" | `board_user` and `board_password` in `stream.cfg` must be the login of your board |
+| No link | Is the board programmed? Error correction must be the same on both sides: `program_board.sh` and `setup_host.sh` both switch RS-FEC on |
+| UL packets lost, slots late or missing | Keep the computer free of other heavy work during a run, also on other cores. Check `mtu 9000` and the isolated cores. For long runs, switch off automatic updates and similar services |
+| DL shifted in time | Stop the programs and run `program_board.sh` again. A lost DL packet can cause it |
+| "another producer is already running" | Only one producer and one consumer can run at a time |
+| `UL shm: open: Permission denied` or `DL shm: open: Permission denied` | a program was started by another user before. Stop all programs, then `sudo rm /dev/shm/rs_ul_shm /dev/shm/rs_dl_shm` |
+| Recording looks like noise | The number of channels in the MATLAB script must be `layers_ul` of `stream.cfg`. Is something connected to the right receiver (part A)? |
+| "the board ... does not set the Nyquist zones" | Was the board programmed since it was switched on? Is `board_addr` the address on the display? Can the computer reach it (`ping`)? The helper writes to `/tmp/radiostream_zones.log` on the board |
+| Spectrum mirrored | leave `ny_zone` in the MATLAB scripts at 1 |
 
-**TX works but RX doesn't** (varies by host): suspect NIC RS-FEC/offload settings
-first, then MTU, then hugepage / core-isolation config.
+## Known limits of this release
 
-**DPDK won't start:**
-- `No free hugepages` → redo Part B step 2.
-- `Cannot find device` → NIC not bound to `vfio-pci`; re-run `dpdk-devbind.py`.
-- Wrong PCIe address in `-a` → confirm with `dpdk-devbind.py --status`.
-- Can't find `libdpdk` when rebuilding → a conda env is shadowing `pkg-config`;
-  `conda deactivate`.
+- One carrier for all receivers and one for both transmitters, the same during the whole run. Own carriers for each converter, or another carrier in every slot, are
+  not possible with this bitstream.
+- If the computer stops for a moment while it sends a DL slot, that slot and up to a few after it stay empty or are cut. After that the timing is right again by itself. If it
+  stops for more than 10 ms, one or two DL slots can be sent one frame late.
+- The receivers are in two groups in the RFSoC, channels 0/1 and 2/3. The phase between the two groups is not aligned and can change when the board is programmed.
+- Signal quality (noise, distortion, level over frequency) has not been measured.
+- Only ConnectX cards are supported.
 
-**Bitstream flashes but nothing streams:**
-- Confirm it's programmed (`ol.is_loaded()` is `True`).
-- Check the link is up (`ethtool`).
-- Verify clocking/reference for multi-layer coherency.
+## Optional: board files for Vivado
 
-**MIMO phase incoherency across layers:** confirm the RFSoC's multi-tile
-synchronization (MTS) is applied so the ADC tiles share a phase-aligned clock.
+**Not needed to use this repository.** Only if you want to make your own designs for the RFSoC 4x2 in Vivado: the board is made by RealDigital, and Vivado does
+not know it until its board files are in the Vivado folder. Nothing is installed: you only download a zip file and unpack it.
 
----
+1. Download **"RFSoC Board Files"** from the [RealDigital page of the RFSoC 4x2](https://www.realdigital.org/hardware/rfsoc-4x2), and unpack them into the folder
+   `data/boards/board_files` of your Vivado installation (here version 2024.2 in `/opt/Xilinx`):
+   ```bash
+   curl -fLo /tmp/rfsoc4x2_board_files.zip https://www.realdigital.org/downloads/9d2af32116d5420d25da904f6a06bb1f.zip
+   B=/opt/Xilinx/Vivado/2024.2/data/boards/board_files
+   sudo mkdir -p $B
+   sudo unzip /tmp/rfsoc4x2_board_files.zip -d $B
+   sudo chmod -R a+rX $B
+   ```
+2. The result must be `$B/rfsoc4x2/1.0/board.xml`, not one folder deeper.
+3. Restart Vivado and type in its Tcl console: `get_board_parts *rfsoc4x2*`. It must print `realdigital.org:rfsoc4x2:part0:1.0`.
 
-## License & third-party
+## Licence
 
-Released under the [MIT License](LICENSE). Vendor documents (RFSoC / DDR datasheets)
-are **not** redistributed — see [fpga/Resources/DATASHEETS.md](fpga/Resources/DATASHEETS.md)
-for links.
+[MIT](LICENSE). Parts by others: [THIRD_PARTY.md](THIRD_PARTY.md). Data sheets are not included: [fpga/Resources/DATASHEETS.md](fpga/Resources/DATASHEETS.md).
